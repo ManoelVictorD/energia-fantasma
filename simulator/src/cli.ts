@@ -17,6 +17,7 @@
  * (ver `.env.example` na raiz) — o arquivo `.env` está no `.gitignore`.
  */
 import mqtt from "mqtt";
+import { readFileSync, existsSync } from "node:fs";
 import { Simulator, TOPICS, VALID_COMMANDS, type Scenario } from "./simulator";
 
 const args = process.argv.slice(2);
@@ -36,6 +37,7 @@ if (rawScenario !== scenario) {
 const broker = process.env.MQTT_BROKER ?? "";
 const mqttUser = process.env.MQTT_USER ?? "";
 const mqttPass = process.env.MQTT_PASS ?? "";
+const mqttCaFile = process.env.MQTT_CA_FILE ?? "";
 
 const sim = new Simulator({
   scenario,
@@ -53,24 +55,41 @@ if (broker) {
   const options: mqtt.IClientOptions = {};
   if (mqttUser) options.username = mqttUser;
   if (mqttPass) options.password = mqttPass;
-  client = mqtt.connect(broker, options);
-  client.on("connect", () => {
-    console.log(`energia-fantasma: simulador conectado ao broker ${broker} (cenário ${scenario})`);
-    client!.subscribe(TOPICS.command);
-  });
-  client.on("message", (_topic, message) => {
-    try {
-      const parsed = JSON.parse(message.toString()) as { acao?: unknown };
-      if (typeof parsed.acao !== "string" || !VALID_COMMANDS.has(parsed.acao)) {
-        console.log("comando inválido ignorado (ação fora da lista permitida)");
-        return;
-      }
-      console.log(`comando recebido: ${parsed.acao} → ${sim.handleCommand(parsed.acao)}`);
-    } catch {
-      console.log("comando inválido ignorado (JSON malformado)");
+  // TLS com verificação da CA local (falha fechada): broker mqtts://
+  // SEMPRE valida a cadeia com a CA do projeto. Sem o arquivo da CA,
+  // o simulador NÃO conecta (nunca conecta sem verificação) e segue
+  // em modo seco (telemetria no stdout).
+  let canConnect = true;
+  if (broker.startsWith("mqtts://")) {
+    if (!mqttCaFile || !existsSync(mqttCaFile)) {
+      console.error("MQTT: broker mqtts sem arquivo da CA (MQTT_CA_FILE) — sem conexão (falha fechada)");
+      canConnect = false;
+    } else {
+      options.ca = readFileSync(mqttCaFile);
     }
-  });
-  client.on("error", (err) => console.error("MQTT:", err.message));
+  }
+  if (canConnect) client = mqtt.connect(broker, options);
+  if (!client) {
+    console.log("energia-fantasma: simulador em modo seco (broker mqtts sem CA verificável).");
+  } else {
+    client.on("connect", () => {
+      console.log(`energia-fantasma: simulador conectado ao broker ${broker} (cenário ${scenario})`);
+      client!.subscribe(TOPICS.command);
+    });
+    client.on("message", (_topic, message) => {
+      try {
+        const parsed = JSON.parse(message.toString()) as { acao?: unknown };
+        if (typeof parsed.acao !== "string" || !VALID_COMMANDS.has(parsed.acao)) {
+          console.log("comando inválido ignorado (ação fora da lista permitida)");
+          return;
+        }
+        console.log(`comando recebido: ${parsed.acao} → ${sim.handleCommand(parsed.acao)}`);
+      } catch {
+        console.log("comando inválido ignorado (JSON malformado)");
+      }
+    });
+    client.on("error", (err) => console.error("MQTT:", err.message));
+  }
 } else {
   console.log(
     `energia-fantasma: simulador em modo seco (sem broker; cenário ${scenario}). ` +

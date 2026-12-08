@@ -34,6 +34,7 @@ const CONFIG_FILE = join(DATA_DIR, "config.json");
 const BROKER = process.env.MQTT_BROKER ?? "";
 const MQTT_USER = process.env.MQTT_USER ?? "";
 const MQTT_PASS = process.env.MQTT_PASS ?? "";
+const MQTT_CA_FILE = process.env.MQTT_CA_FILE ?? "";
 const PORT = Number(process.env.PORT ?? 3000);
 const HOST = process.env.HOST ?? "127.0.0.1";
 
@@ -173,6 +174,42 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     bodyLimit: BODY_LIMIT,
     connectionTimeout: 30_000,
     trustProxy: false,
+  });
+  // Cliente MQTT ativo (mutável): a execução direta conecta DEPOIS de
+  // criar o servidor, então a rota /api/command lê esta variável —
+  // sem ela o comando era aceito mas nunca publicado no broker.
+  let liveMqttClient = mqttClient;
+
+  // Rate limiting da API (baseline B8 — completo, em TODAS as rotas /api/*).
+  // Baldes separados por IP e por método: GET e POST têm limites próprios.
+  // Padrão: 120 GET/min e 30 POST/min por IP, janela de 60 s. Acima do
+  // limite: 429 + Retry-After + X-RateLimit-*. O front estático não é
+  // limitado. Limites configuráveis por env (usado pelos testes).
+  const RATE_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60_000);
+  const RATE_GET = Number(process.env.RATE_LIMIT_GET ?? 120);
+  const RATE_POST = Number(process.env.RATE_LIMIT_POST ?? 30);
+  const rateBuckets = new Map();
+  app.addHook("onRequest", async (req, reply) => {
+    if (!req.raw.url.startsWith("/api/")) return;
+    const method = req.method === "POST" ? "POST" : "GET";
+    const limit = method === "POST" ? RATE_POST : RATE_GET;
+    const key = `${req.ip}:${method}`;
+    const now = Date.now();
+    let bucket = rateBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
+      rateBuckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    const remaining = Math.max(0, limit - bucket.count);
+    const resetSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+    reply.header("X-RateLimit-Limit", String(limit));
+    reply.header("X-RateLimit-Remaining", String(remaining));
+    reply.header("X-RateLimit-Reset", String(resetSec));
+    if (bucket.count > limit) {
+      reply.header("Retry-After", String(resetSec));
+      return reply.code(429).send({ error: "muitas requisições — tente novamente em instantes" });
+    }
   });
 
   // Headers de segurança (baseline A7) em TODAS as respostas.
@@ -378,9 +415,9 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
       return { ok: true, acao, via: "local" };
     }
     const payload = JSON.stringify({ acao, ts: clock().toISOString() });
-    if (mqttClient) mqttClient.publish?.("energia-fantasma/comando", payload);
+    if (liveMqttClient) liveMqttClient.publish?.("energia-fantasma/comando", payload);
     addEvent("comando", `comando enviado pelo painel: ${acao}`);
-    return { ok: true, acao, via: mqttClient ? "mqtt" : "local (sem broker)" };
+    return { ok: true, acao, via: liveMqttClient ? "mqtt" : "local (sem broker)" };
   });
 
   // Ingestão local de telemetria (só localhost — o servidor escuta em
@@ -414,12 +451,12 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     }));
   }
 
-  return { app, onTelemetry, onEvent, addEvent, validateTariff, validateReading, buildReport, getState: () => ({ lastTelemetry, events, history, tariff }) };
+  return { app, onTelemetry, onEvent, addEvent, validateTariff, validateReading, buildReport, setMqttClient: (c) => { liveMqttClient = c; }, getState: () => ({ lastTelemetry, events, history, tariff }) };
 }
 
 // Execução direta: `node server/server.mjs`
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { app, onTelemetry, onEvent } = createServer();
+  const { app, onTelemetry, onEvent, setMqttClient } = createServer();
   let mqttClient = null;
   if (BROKER) {
     const mqtt = await import("mqtt").catch(() => null);
@@ -427,18 +464,38 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const options = {};
       if (MQTT_USER) options.username = MQTT_USER;
       if (MQTT_PASS) options.password = MQTT_PASS;
-      mqttClient = mqtt.default.connect(BROKER, options);
-      mqttClient.on("connect", () => console.log(`energia-fantasma: painel conectado ao broker ${BROKER}`));
-      mqttClient.on("error", (err) => {
-        // Broker fora do ar: o painel continua no ar com o último estado.
-        console.error("MQTT (painel segue sem broker):", err.message);
-      });
-      mqttClient.on("message", (topic, payload) => {
-        if (topic === "energia-fantasma/telemetria") onTelemetry(payload);
-        if (topic === "energia-fantasma/eventos") onEvent(payload);
-      });
-      mqttClient.subscribe("energia-fantasma/telemetria");
-      mqttClient.subscribe("energia-fantasma/eventos");
+      // TLS com verificação da CA local (baseline B3 — falha fechada):
+      // broker mqtts:// SEMPRE valida a cadeia com a CA do projeto.
+      // Sem o arquivo da CA, o painel NÃO conecta (nunca conecta sem
+      // verificação) e segue em modo demonstração.
+      let canConnect = true;
+      if (BROKER.startsWith("mqtts://")) {
+        if (!MQTT_CA_FILE || !existsSync(MQTT_CA_FILE)) {
+          console.error("MQTT: broker mqtts sem arquivo da CA (MQTT_CA_FILE) — sem conexão (falha fechada)");
+          canConnect = false;
+        } else {
+          options.ca = readFileSync(MQTT_CA_FILE);
+        }
+      }
+      if (!canConnect) {
+        mqttClient = null;
+      } else {
+        mqttClient = mqtt.default.connect(BROKER, options);
+      }
+      if (mqttClient) {
+        setMqttClient(mqttClient);
+        mqttClient.on("connect", () => console.log(`energia-fantasma: painel conectado ao broker ${BROKER}`));
+        mqttClient.on("error", (err) => {
+          // Broker fora do ar: o painel continua no ar com o último estado.
+          console.error("MQTT (painel segue sem broker):", err.message);
+        });
+        mqttClient.on("message", (topic, payload) => {
+          if (topic === "energia-fantasma/telemetria") onTelemetry(payload);
+          if (topic === "energia-fantasma/eventos") onEvent(payload);
+        });
+        mqttClient.subscribe("energia-fantasma/telemetria");
+        mqttClient.subscribe("energia-fantasma/eventos");
+      }
     } else {
       console.warn("energia-fantasma: pacote mqtt não instalado no painel — modo demonstração");
     }

@@ -49,13 +49,13 @@
   resulta em negação/descarte, nunca em liberação (fail-closed); MQTT fora
   do ar degrada com aviso, nunca crash.
 - API Top 10:2023 — BOLA: telemetria só das tomadas conhecidas; rate limiting
-  N/A (serviço local sem auth — registrado como decisão, não como gap).
+  aplicado em todas as rotas `/api/*` (ver `docs/TESTE-ADVERSARIO.md`).
 
 ## Exceções registradas (baseline — regra 23)
 | # | Item | Justificativa | Risco | Gatilho de revisita | Prazo |
 |---|---|---|---|---|---|
-| E1 | TLS no broker MQTT local (A3/B3 parcial) | Broker só em localhost/rede local do usuário; TLS exige certificados gerenciados no ESP32 e no Mosquitto (complexidade de instalação para o usuário doméstico) | Alguém na rede local lê a telemetria (rotina da casa) | Próxima versão com guia de certificados, ou pedido de usuário | 2027-03-31 |
-| E2 | Rate limiting na API do painel (B8 parcial) | Serviço local (127.0.0.1), sem exposição externa e sem auth — o limite de payload (100 KB) e o timeout (30 s) já mitigam DoS local | DoS local por processo da própria máquina | Se o painel ganhar exposição em rede ou auth multiusuário | 2027-03-31 |
+| E1 | TLS no broker MQTT local — RESOLVIDO em 2026-12-08 | Certificados gerados (`mosquitto/certs/`, CA até 2036-12-05); painel e simulador passam a CA ao cliente MQTT e falham fechados sem ela; TLS sem CA rejeitado e texto claro recusado — verificado ao vivo em `docs/TESTE-ADVERSARIO.md` | Alguém na rede local lê a telemetria (rotina da casa) | — | — |
+| E2 | Rate limiting na API do painel — RESOLVIDO em 2026-12-08 | Hook `onRequest` em `/api/*` com baldes GET/POST por IP (120 GET/min, 30 POST/min), 429 + `Retry-After`; rajada ao vivo de 150 GETs retornou 34×429; teste `panel/server/rateLimit.test.mjs` 4/4 e passo no CI — ver `docs/TESTE-ADVERSARIO.md` | DoS local por processo da própria máquina | Se o painel ganhar exposição em rede ou auth multiusuário | — |
 
 > Nota: o firmware FOI compilado localmente nesta versão (`pio run -e esp32dev`
 > — SUCCESS; `pio test -e native` — 9/9), então não há exceção de build local.

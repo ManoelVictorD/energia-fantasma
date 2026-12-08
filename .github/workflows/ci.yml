@@ -61,6 +61,10 @@ jobs:
         working-directory: panel
         run: npm run typecheck
 
+      - name: Testes do painel (rate limiting — node:test)
+        working-directory: panel
+        run: npm test
+
       - name: Build do painel
         working-directory: panel
         run: npm run build
