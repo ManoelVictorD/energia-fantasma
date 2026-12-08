@@ -54,7 +54,7 @@
 ## Exceções registradas (baseline — regra 23)
 | # | Item | Justificativa | Risco | Gatilho de revisita | Prazo |
 |---|---|---|---|---|---|
-| E1 | TLS no broker MQTT local — RESOLVIDO em 2026-12-08 | Certificados gerados (`mosquitto/certs/`, CA até 2036-12-05); painel e simulador passam a CA ao cliente MQTT e falham fechados sem ela; TLS sem CA rejeitado e texto claro recusado — verificado ao vivo em `docs/TESTE-ADVERSARIO.md` | Alguém na rede local lê a telemetria (rotina da casa) | — | — |
+| E1 | TLS no broker MQTT local — PARCIAL em 2026-12-08 (auditoria) | LADO CLIENTE RESOLVIDO: certificados gerados (`mosquitto/certs/`, CA até 2036-12-05); painel e simulador passam a CA ao cliente MQTT e falham fechados sem ela; TLS sem CA rejeitado e texto claro recusado — verificado ao vivo em `docs/TESTE-ADVERSARIO.md` (broker aedes em `/tmp/mqtt-e2e/`, não o Mosquitto). LADO BROKER PENDENTE: o `mosquitto/mosquitto.conf` do repo só tem o listener 1883 em texto claro — a config TLS (listener 8883 + certfile/keyfile/cafile) e o `MQTT_BROKER=mqtts://` no compose foram perdidas no incidente de sincronização de 08/12 ~10:13 e ainda não foram repostas (executor dedicado: TLS/MQTT). Enquanto isso o broker só escuta em 127.0.0.1 com autenticação obrigatória — o risco residual é local | Alguém na máquina lê a telemetria (rotina da casa) | Reposição da config TLS do Mosquitto + e2e com o Mosquitto (não só aedes) | Assim que o executor repuser (item rastreado no relatório de auditoria 08/12) |
 | E2 | Rate limiting na API do painel — RESOLVIDO em 2026-12-08 | Hook `onRequest` em `/api/*` com baldes GET/POST por IP (120 GET/min, 30 POST/min), 429 + `Retry-After`; rajada ao vivo de 150 GETs retornou 34×429; teste `panel/server/rateLimit.test.mjs` 4/4 e passo no CI — ver `docs/TESTE-ADVERSARIO.md` | DoS local por processo da própria máquina | Se o painel ganhar exposição em rede ou auth multiusuário | — |
 
 > Nota: o firmware FOI compilado localmente nesta versão (`pio run -e esp32dev`
@@ -86,9 +86,12 @@ não vulnerabilidades no código. Estão documentados aqui com o motivo,
 não ignorados:
 
 - **SASTID:** o SAST (Semgrep) roda no CI em todo push e o relatório
-  SARIF é enviado ao code scanning — mas o Scorecard só detecta SAST
-  quando há um PR merged, e este repo só recebe push direto do dono.
-  O controle existe; a detecção é que não o enxerga.
+  SARIF é enviado ao code scanning. Job CodeQL (`security-extended`,
+  `javascript-typescript`) adicionado em 08/12 — o CodeQL é a ferramenta
+  que o Scorecard reconhece no check SAST (nos repos irmãos do lote o
+  SASTID fechou com o job CodeQL em push direto, sem PR). Se o SASTID
+  não fechar na próxima análise do Scorecard, a hipótese "só detecta
+  com PR merged" fica confirmada e esta disposição volta a valer.
 - **CodeReviewID:** não há processo de revisão por PR — o repo é
   individual e os pushes são diretos do dono. Não é um defeito de
   segurança do código; é uma decisão de fluxo documentada.
@@ -103,7 +106,9 @@ não ignorados:
 - **PinnedDependenciesID — `containerImage` (corrigido, 08/12/2026):**
   os dois `FROM node:24.22.3-alpine` do `panel/Dockerfile` foram
   fixados por digest (`@sha256:116b80…`, o digest da tag no Docker
-  Hub), fechando os dois alertas.
+  Hub), fechando os dois alertas; a imagem do Mosquitto no compose
+  também foi fixada por digest
+  (`eclipse-mosquitto:2.0.21@sha256:94f5a3d7…`) na auditoria de 08/12.
 - **PinnedDependenciesID — `pipCommand` (limitação conhecida):** o
   Scorecard exige que comandos `pip install` sejam fixados por hash.
   Hash pinning no PyPI é incompatível com os pins exatos do próprio
@@ -123,11 +128,26 @@ não ignorados:
   só faz o parse do JSON da resposta (não há código baixado nem
   executado; a origem é localhost, não a internet). Não há o que
   fixar: o script é de teste local, não de pipeline.
-- **VulnerabilitiesID:** reflete os alertas do Dependabot — zerado com
-  o re-bump do vitest do simulador para 5.1.2 (08/12/2026; o lockfile
-  tinha regredido para 3.2.7 e o range do `package.json` foi corrigido
-  de `3.2.7` para `^5.1.2` para não regredir de novo). Se um novo
-  alerta surgir, o Dependabot abre PR e a correção segue a regra 23.
+- **VulnerabilitiesID:** reflete os alertas do Dependabot. Correção da
+  auditoria de 08/12: o simulador estava em vitest 3.2.7 com 3 alertas
+  MEDIUM abertos (GHSA-82fw-gwwq-j7x9 em vitest e @vitest/mocker,
+  GHSA-qxg6-89mg-rqv8 em @vitest/mocker) — a nota anterior falava em
+  re-bump para 5.1.2, mas o `simulator/package.json` estava de fato em
+  3.2.7. Corrigido agora: vitest `3.2.7 → ^4.1.12` (o 4.1.12 cobre os
+  dois GHSAs: corrigidos em 4.1.11 e 4.1.12), @vitest/mocker 4.1.12 no
+  lock, 32/32 testes do simulador + typecheck verdes. Os 3 alertas
+  fecham no próximo rescan do Dependabot. Se um novo alerta surgir, o
+  Dependabot abre PR e a correção segue a regra 23.
+
+## Auditoria 08/12 — conformidade (regras 1–23 + baseline)
+
+- **A15 (branch protection):** ativa no `main`, verificada via API em 08/12 — exige os jobs do CI (test, firmware, audit, gitleaks, trivy, semgrep, codeql, sbom, lockfile, zizmor), sem exigir PR.
+- **A26 (plano de incidente):** criado em `docs/INCIDENT-RESPONSE.md` (5 cenários: credencial vazada, broker comprometido, painel sob abuso, firmware com falha, exposição acidental) — antes não existia nenhum plano documentado.
+- **A3 (SBOM):** o job `sbom` já existia no CI; os 3 alertas do Dependabot do simulador foram fechados com o bump do vitest (ver VulnerabilitiesID acima).
+- **A32 (runtime):** Node 24.22.3 fixado no CI (×3) e nos `engines`; sem Python como runtime.
+- **A17 (SHA pins):** actions fixadas por SHA + `actions.lock`; imagens por digest (panel + Mosquitto).
+- **Item contestado (hash pinning do Semgrep):** neste repo o Semgrep já era instalado por pin de versão (`pipx install semgrep==1.188.0`, com fallback pip) e nunca houve arquivo de requirements — a posição documentada aqui (pin de versão como mitigação) é a mesma adotada pela auditoria dupla nos demais repos do lote. Alternativa documentada no lote: fixar o Python 3.12 no CI via setup-python + manter o arquivo — decisão pendente do Manoel/pai.
+- **E1 (TLS do broker):** ver a correção na tabela de exceções acima — o lado broker está pendente de reposição pelo executor dedicado (item rastreado, não dado como concluído).
 
 ## Divulgação
 Ver `SECURITY.md`.
