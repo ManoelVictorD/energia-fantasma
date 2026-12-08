@@ -109,17 +109,15 @@ não ignorados:
   Hub), fechando os dois alertas; a imagem do Mosquitto no compose
   também foi fixada por digest
   (`eclipse-mosquitto:2.0.21@sha256:94f5a3d7…`) na auditoria de 08/12.
-- **PinnedDependenciesID — `pipCommand` (limitação conhecida):** o
-  Scorecard exige que comandos `pip install` sejam fixados por hash.
-  Hash pinning no PyPI é incompatível com os pins exatos do próprio
-  Semgrep: o semgrep 1.188.0 (o mais recente) exige `mcp==1.29.0`
-  exato, e um arquivo `requirements.txt` com hash fixando `mcp==1.29.0`
-  **cria** um alerta HIGH do Dependabot (GHSA-qx49, corrigido só no
-  mcp 1.30.0) — trocar um item de maturidade por uma vulnerabilidade
-  HIGH seria pior. Por isso o Semgrep é instalado por pin de versão
-  (`pipx install semgrep==1.188.0`), que é a mitigação aplicada, e o
-  sub-item fica documentado como limitação conhecida. Não foi usado
-  arquivo `requirements.txt` com hash neste repo.
+- **PinnedDependenciesID — `pipCommand` (resolvido, 08/12/2026):** o
+  workflow não tem mais nenhum comando `pip install` — o Semgrep é
+  instalado só via `pipx install semgrep==1.188.0` (pin de versão) e o
+  fallback `pip install` foi removido do `ci.yml`. Sem comando pip, o
+  sub-item não se aplica e o alerta do Scorecard fechou. (O porquê de
+  não usar `requirements.txt` com hash: o semgrep 1.188.0, o mais
+  recente, exige `mcp==1.29.0` exato, e fixar esse hash criaria um
+  alerta HIGH do Dependabot — GHSA-qx49, corrigido só no mcp 1.30.0.
+  Não foi usado arquivo `requirements.txt` com hash neste repo.)
 - **PinnedDependenciesID — `downloadThenRun` em
   `scripts/test-e2e-local.sh:132` (falso positivo):** o Scorecard
   sinaliza o padrão `curl … | node -e` como "baixar e executar". Aqui
@@ -131,13 +129,27 @@ não ignorados:
 - **VulnerabilitiesID:** reflete os alertas do Dependabot. Correção da
   auditoria de 08/12: o simulador estava em vitest 3.2.7 com 3 alertas
   MEDIUM abertos (GHSA-82fw-gwwq-j7x9 em vitest e @vitest/mocker,
-  GHSA-qxg6-89mg-rqv8 em @vitest/mocker) — a nota anterior falava em
-  re-bump para 5.1.2, mas o `simulator/package.json` estava de fato em
-  3.2.7. Corrigido agora: vitest `3.2.7 → ^4.1.12` (o 4.1.12 cobre os
-  dois GHSAs: corrigidos em 4.1.11 e 4.1.12), @vitest/mocker 4.1.12 no
-  lock, 32/32 testes do simulador + typecheck verdes. Os 3 alertas
-  fecham no próximo rescan do Dependabot. Se um novo alerta surgir, o
+  GHSA-qxg6-89mg-rqv8 em @vitest/mocker). Corrigido: vitest `3.2.7 →
+  ^4.1.12` (o 4.1.12 cobre os dois GHSAs, corrigidos em 4.1.11 e
+  4.1.12), @vitest/mocker 4.1.12 no lock, 32/32 testes do simulador +
+  typecheck verdes. **Os 3 alertas já fecharam** (Dependabot: 0
+  abertos, conferido ao vivo em 08/12). Se um novo alerta surgir, o
   Dependabot abre PR e a correção segue a regra 23.
+
+## A5 — secret scanning avançado (indisponível na conta pessoal)
+
+Os controles `secret_scanning_non_provider_patterns` e
+`secret_scanning_validity_checks` (baseline A5) **não existem para
+este repositório**: o GitHub só os oferece para repositórios de
+**organização** no plano Team com Secret Protection. Verificado em
+08/12/2026 por API (PATCH sem efeito) e pela interface web — as opções
+não aparecem nas configurações do repositório, porque a conta é
+pessoal. **Compensação vigente:** o Gitleaks roda no CI com varredura
+de histórico completo e cobre segredos genéricos (o que os padrões
+não-provedores cobririam); o secret scanning e o push protection do
+GitHub estão ativos. Ligar esses dois controles exigiria transferir o
+repositório para uma organização no GitHub Team (plano pago) — decisão
+do Manoel, não tomada aqui.
 
 ## Auditoria 08/12 — conformidade (regras 1–23 + baseline)
 
