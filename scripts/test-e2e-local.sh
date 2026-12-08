@@ -129,13 +129,17 @@ console.log('telemetria no painel: cenario='+t.cenario+' standbyTotalW='+t.stand
   || fail "telemetria não chegou ao painel como esperado"
 
 # 8. Relatório correto (tarifa padrão R$ 0,85/kWh → ~R$ 12,91/mês).
-curl -fsS "http://127.0.0.1:$PANEL_PORT/api/relatorio" | node -e "
+# Sem `curl | node` (o Scorecard sinaliza downloadThenRun sem hash): a
+# resposta é gravada em arquivo temporário e validada a partir dele — o
+# "download" é do próprio servidor local de teste, nunca código externo.
+curl -fsS "http://127.0.0.1:$PANEL_PORT/api/relatorio" -o "$TMPDIR_E2E/relatorio.json"
+node -e "
 let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{
 const j=JSON.parse(s);
 if(Math.abs(j.totalReaisMes-12.91)>0.02){console.error('totalReaisMes='+j.totalReaisMes);process.exit(1);}
 if(j.cenarios.length!==4){console.error('cenarios='+j.cenarios.length);process.exit(1);}
 console.log('relatorio: totalReaisMes='+j.totalReaisMes+' totalReaisAno='+j.totalReaisAno+' cenarios='+j.cenarios.length);
-});" && ok "relatório correto (R\$ 12,91/mês a R\$ 0,85/kWh)" \
+});" < "$TMPDIR_E2E/relatorio.json" && ok "relatório correto (R\$ 12,91/mês a R\$ 0,85/kWh)" \
   || fail "relatório incorreto"
 
 # 9. Comando painel → simulador (via MQTT).
