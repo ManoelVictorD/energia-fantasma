@@ -79,5 +79,55 @@
 > a verificação autoritativa e roda na rede do GitHub — se ele falhar, o main
 > não fica verde.
 
+## Disposições do OSSF Scorecard (alertas de maturidade, não de vulnerabilidade)
+
+Os alertas abaixo são do Scorecard e medem **maturidade de processo**,
+não vulnerabilidades no código. Estão documentados aqui com o motivo,
+não ignorados:
+
+- **SASTID:** o SAST (Semgrep) roda no CI em todo push e o relatório
+  SARIF é enviado ao code scanning — mas o Scorecard só detecta SAST
+  quando há um PR merged, e este repo só recebe push direto do dono.
+  O controle existe; a detecção é que não o enxerga.
+- **CodeReviewID:** não há processo de revisão por PR — o repo é
+  individual e os pushes são diretos do dono. Não é um defeito de
+  segurança do código; é uma decisão de fluxo documentada.
+- **MaintainedID:** o repo foi criado em 07/12/2026 (1 dia na auditoria
+  de 08/12) — o Scorecard exige 90 dias de histórico. Desaparece com o
+  tempo; não há ação a tomar.
+- **FuzzingID:** não há integração com OSS-Fuzz nem fuzzer contínuo —
+  não aplicável a este projeto; a cobertura é feita por testes
+  adversários e testes de unidade do firmware/simulador/painel.
+- **CIIBestPracticesID:** o projeto não tem o selo de melhores práticas
+  da OpenSSF (CII). Pode ser buscado no futuro; não bloqueia nada.
+- **PinnedDependenciesID — `containerImage` (corrigido, 08/12/2026):**
+  os dois `FROM node:24.22.3-alpine` do `panel/Dockerfile` foram
+  fixados por digest (`@sha256:116b80…`, o digest da tag no Docker
+  Hub), fechando os dois alertas.
+- **PinnedDependenciesID — `pipCommand` (limitação conhecida):** o
+  Scorecard exige que comandos `pip install` sejam fixados por hash.
+  Hash pinning no PyPI é incompatível com os pins exatos do próprio
+  Semgrep: o semgrep 1.188.0 (o mais recente) exige `mcp==1.29.0`
+  exato, e um arquivo `requirements.txt` com hash fixando `mcp==1.29.0`
+  **cria** um alerta HIGH do Dependabot (GHSA-qx49, corrigido só no
+  mcp 1.30.0) — trocar um item de maturidade por uma vulnerabilidade
+  HIGH seria pior. Por isso o Semgrep é instalado por pin de versão
+  (`pipx install semgrep==1.188.0`), que é a mitigação aplicada, e o
+  sub-item fica documentado como limitação conhecida. Não foi usado
+  arquivo `requirements.txt` com hash neste repo.
+- **PinnedDependenciesID — `downloadThenRun` em
+  `scripts/test-e2e-local.sh:132` (falso positivo):** o Scorecard
+  sinaliza o padrão `curl … | node -e` como "baixar e executar". Aqui
+  o `curl` busca `http://127.0.0.1:$PANEL_PORT/api/relatorio` — o
+  painel local que o próprio script acabou de subir — e o `node -e`
+  só faz o parse do JSON da resposta (não há código baixado nem
+  executado; a origem é localhost, não a internet). Não há o que
+  fixar: o script é de teste local, não de pipeline.
+- **VulnerabilitiesID:** reflete os alertas do Dependabot — zerado com
+  o re-bump do vitest do simulador para 5.1.2 (08/12/2026; o lockfile
+  tinha regredido para 3.2.7 e o range do `package.json` foi corrigido
+  de `3.2.7` para `^5.1.2` para não regredir de novo). Se um novo
+  alerta surgir, o Dependabot abre PR e a correção segue a regra 23.
+
 ## Divulgação
 Ver `SECURITY.md`.
