@@ -1,0 +1,262 @@
+// energia-fantasma — firmware ESP32.
+//
+// SEGURANÇA (ler antes de ligar):
+// - ESTE PROJETO MEDE CORRENTE NA REDE ELÉTRICA (127/220 V). Tensão de rede
+//   MATA. Nunca monte ou ajuste o circuito com a rede ligada; use sensor de
+//   corrente com isolamento (SCT-013, tipo "clip", sem contato elétrico com
+//   o fio) e nunca abra o sensor com a rede energizada. Em dúvida, chame um
+//   eletricista. Ver docs/fiação.md.
+// - O ESP32 NÃO decide nada de segurança física: ele MEDE e REPORTA. Não há
+//   relé de corte nesta versão (roadmap) — o "corte" é você desligando da
+//   tomada, guiado pelo painel.
+// - A telemetria é local (MQTT na rede local, com usuário/senha). O broker
+//   NUNCA é exposto à internet. Sem Wi-Fi/MQTT, o ESP32 continua medindo e
+//   acumulando localmente; a telemetria volta quando a rede voltar.
+// - Wi-Fi e MQTT via secrets.h (gerado a partir de .env, nunca commitado).
+// - Valores em R$ são ESTIMATIVAS com base na tarifa configurada — confira
+//   a tarifa na sua conta de luz.
+//
+// Pinos (ver docs/fiação.md):
+//   SCT-013 (tomada 1) -> GPIO 34 | SCT-013 (tomada 2) -> GPIO 35
+//   SCT-013 (tomada 3) -> GPIO 32 | SCT-013 (tomada 4) -> GPIO 33
+//   LED de status -> GPIO 2 | Botão "zerar acumulado" -> GPIO 0
+#include <Arduino.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#include <WiFiClient.h>
+
+#include "energy.h"
+#include "sensors.h"
+
+// Wi-Fi/MQTT via secrets.h (gerado a partir de .env, nunca commitado).
+// Sem secrets.h (ex.: build no CI), usa placeholders — o firmware compila,
+// mas só conecta quando o arquivo real existe.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+#define MQTT_BROKER "192.168.0.100"
+#define MQTT_PORT 1883
+#define MQTT_USER ""
+#define MQTT_PASSWORD ""
+#endif
+
+using namespace energiafantasma;
+
+// ---- tomadas monitoradas (até 4 canais SCT-013) ----
+struct Outlet {
+  const char* id;
+  const char* nome;
+  uint8_t pin;
+  StandbyTracker tracker;
+  EnergyAccumulator accumulator;
+  float lastWatts = 0.0f;
+  LoadState lastState = LoadState::kDesligado;
+  // Construtor explícito: a inicialização por lista não é confiável aqui
+  // (o struct tem membros com construtor próprio e inicializadores padrão).
+  Outlet(const char* id_, const char* nome_, uint8_t pin_)
+      : id(id_), nome(nome_), pin(pin_) {}
+};
+
+static Outlet kOutlets[] = {
+    {"tomada-1", "Tomada 1", 34},
+    {"tomada-2", "Tomada 2", 35},
+    {"tomada-3", "Tomada 3", 32},
+    {"tomada-4", "Tomada 4", 33},
+};
+static constexpr size_t kNumOutlets = sizeof(kOutlets) / sizeof(kOutlets[0]);
+
+// ---- MQTT ----
+static constexpr const char* kMqttTopicTelemetry = "energia-fantasma/telemetria";
+static constexpr const char* kMqttTopicEvents = "energia-fantasma/eventos";
+static constexpr const char* kMqttTopicCommand = "energia-fantasma/comando";
+
+static WiFiClient wifiClient;
+static PubSubClient mqttClient(wifiClient);
+
+// Tarifa configurável por comando MQTT (R$/kWh). Padrão: estimativa ANEEL.
+static float gTariff = 0.85f;
+static constexpr uint32_t kTelemetryIntervalMs = 5000;
+static uint32_t lastTelemetryMs = 0;
+static uint32_t lastReconnectMs = 0;
+
+static void publishEvent(const char* tipo, const String& detalhe) {
+  if (!mqttClient.connected()) return;
+  char buf[384];
+  snprintf(buf, sizeof(buf), "{\"tipo\":\"%s\",\"detalhe\":\"%s\",\"ts\":%lu}",
+           tipo, detalhe.c_str(), static_cast<unsigned long>(millis()));
+  mqttClient.publish(kMqttTopicEvents, buf);
+}
+
+// Lê a potência (W) de um canal SCT-013 por amostragem RMS.
+static float readOutletWatts(uint8_t pin) {
+  constexpr int kSamples = 200;
+  int samples[kSamples];
+  for (int i = 0; i < kSamples; i++) {
+    samples[i] = analogRead(pin);
+    delayMicroseconds(200);
+  }
+  const float vrms = AdcRms(samples, kSamples);
+  const float amps = CurrentFromBurdenVrms(vrms);
+  return PowerFromCurrent(amps, kMainsVoltageV);
+}
+
+static const char* stateName(LoadState s) {
+  switch (s) {
+    case LoadState::kStandby: return "standby";
+    case LoadState::kLigado: return "ligado";
+    default: return "desligado";
+  }
+}
+
+static void publishTelemetry() {
+  char buf[1024];
+  int n = snprintf(buf, sizeof(buf),
+                   "{\"tomadas\":[");
+  for (size_t i = 0; i < kNumOutlets; i++) {
+    Outlet& o = kOutlets[i];
+    const float watts = readOutletWatts(o.pin);
+    o.lastWatts = watts;
+    const uint32_t now = millis();
+    if (!WattsInRange(watts)) {
+      publishEvent("falha", String(o.nome) + ": leitura fora da faixa — verifique a fiação do sensor");
+      continue;
+    }
+    if (o.tracker.Observe(watts, now)) {
+      publishEvent("standby", String(o.nome) + ": standby sustentado detectado");
+    }
+    o.lastState = ClassifyInstant(watts);
+    o.accumulator.AddSample(watts, now);
+    char item[256];
+    snprintf(item, sizeof(item),
+             "%s{\"tomadaId\":\"%s\",\"nome\":\"%s\",\"potenciaW\":%.1f,\"tensaoV\":%.0f,"
+             "\"correnteA\":%.3f,\"estado\":\"%s\",\"ts\":%lu}",
+             i == 0 ? "" : ",", o.id, o.nome, watts, kMainsVoltageV,
+             watts / kMainsVoltageV, stateName(o.lastState),
+             static_cast<unsigned long>(now));
+    strncat(buf, item, sizeof(buf) - strlen(buf) - 1);
+  }
+  float totalW = 0.0f;
+  float standbyW = 0.0f;
+  for (size_t i = 0; i < kNumOutlets; i++) {
+    totalW += kOutlets[i].lastWatts;
+    if (kOutlets[i].lastState == LoadState::kStandby) standbyW += kOutlets[i].lastWatts;
+  }
+  char tail[160];
+  snprintf(tail, sizeof(tail),
+           "],\"potenciaTotalW\":%.1f,\"standbyTotalW\":%.1f,\"ts\":%lu,\"cenario\":\"normal\"}",
+           totalW, standbyW, static_cast<unsigned long>(millis()));
+  strncat(buf, tail, sizeof(buf) - strlen(buf) - 1);
+  mqttClient.publish(kMqttTopicTelemetry, buf, true);
+  (void)n;
+}
+
+static void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  if (strcmp(topic, kMqttTopicCommand) != 0) return;
+  char msg[128];
+  const size_t copyLen = length < sizeof(msg) - 1 ? length : sizeof(msg) - 1;
+  memcpy(msg, payload, copyLen);
+  msg[copyLen] = '\0';
+  // Comandos aceitos: {"acao":"modo_noite"|"modo_normal"|"modo_ferias"|"zerar_acumulado"}
+  // e {"acao":"tarifa","valor":0.95}. Qualquer outra coisa é ignorada.
+  if (strstr(msg, "zerar_acumulado") != nullptr) {
+    for (size_t i = 0; i < kNumOutlets; i++) {
+      kOutlets[i].accumulator.Reset();
+      kOutlets[i].tracker.Reset();
+    }
+    publishEvent("comando", "acumulado zerado pelo painel");
+    return;
+  }
+  if (strstr(msg, "\"acao\":\"tarifa\"") != nullptr) {
+    const char* v = strstr(msg, "\"valor\":");
+    if (v != nullptr) {
+      const float t = static_cast<float>(atof(v + 8));
+      if (t >= 0.01f && t <= 10.0f) {
+        gTariff = t;  // tarifa é dado editável; faixa validada
+        publishEvent("tarifa", "tarifa atualizada no firmware");
+      }
+    }
+    return;
+  }
+  // modo_noite / modo_normal / modo_ferias: só registram o modo (a decisão de
+  // desligar é do usuário, no painel — o firmware não corta energia sozinho).
+  if (strstr(msg, "modo_noite") != nullptr || strstr(msg, "modo_normal") != nullptr ||
+      strstr(msg, "modo_ferias") != nullptr) {
+    publishEvent("comando", "modo registrado no firmware");
+  }
+}
+
+static bool mqttReconnect() {
+  if (mqttClient.connected()) return true;
+  const uint32_t now = millis();
+  if (now - lastReconnectMs < 5000) return false;  // backoff: tenta a cada 5 s
+  lastReconnectMs = now;
+  const String clientId = "energia-fantasma-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+  bool ok;
+  if (strlen(MQTT_USER) > 0) {
+    ok = mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD);
+  } else {
+    ok = mqttClient.connect(clientId.c_str());
+  }
+  if (ok) {
+    mqttClient.subscribe(kMqttTopicCommand);
+  }
+  return ok;
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(2, OUTPUT);       // LED de status
+  pinMode(0, INPUT_PULLUP); // botão "zerar acumulado"
+  analogReadResolution(12);
+
+  WiFi.mode(WIFI_STA);
+  if (strlen(WIFI_SSID) > 0) {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
+  mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
+  mqttClient.setCallback(onMqttMessage);
+  mqttClient.setBufferSize(2048);
+}
+
+void loop() {
+  // Wi-Fi/MQTT: tenta reconectar com backoff; sem rede, continua medindo.
+  if (WiFi.status() == WL_CONNECTED) {
+    mqttReconnect();
+    mqttClient.loop();
+  }
+
+  // Botão físico: zera o acumulado (debounce simples).
+  if (digitalRead(0) == LOW) {
+    delay(50);
+    if (digitalRead(0) == LOW) {
+      for (size_t i = 0; i < kNumOutlets; i++) {
+        kOutlets[i].accumulator.Reset();
+      }
+      publishEvent("comando", "acumulado zerado no botão físico");
+      while (digitalRead(0) == LOW) delay(10);
+    }
+  }
+
+  const uint32_t now = millis();
+  if (now - lastTelemetryMs >= kTelemetryIntervalMs) {
+    lastTelemetryMs = now;
+    if (mqttClient.connected()) {
+      publishTelemetry();
+      digitalWrite(2, HIGH);
+    } else {
+      // Sem broker: mede e acumula localmente (a telemetria volta com a rede).
+      for (size_t i = 0; i < kNumOutlets; i++) {
+        const float watts = readOutletWatts(kOutlets[i].pin);
+        if (WattsInRange(watts)) {
+          kOutlets[i].accumulator.AddSample(watts, now);
+          kOutlets[i].lastWatts = watts;
+          kOutlets[i].lastState = ClassifyInstant(watts);
+        }
+      }
+      digitalWrite(2, LOW);
+    }
+  }
+  (void)gTariff;  // a tarifa é usada pelo painel no cálculo em R$
+}

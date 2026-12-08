@@ -1,0 +1,3 @@
+# CODEOWNERS — os workflows de CI são revisados pelo dono do repositório
+# (baseline A34: o diretório .github/workflows está no CODEOWNERS).
+.github/workflows/ @ManoelVictorD

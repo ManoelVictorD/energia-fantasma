@@ -1,0 +1,83 @@
+# energia-fantasma — Modelo de Ameaça
+
+## Ativos
+- A telemetria de consumo da casa (revela rotina: quando há gente em casa,
+  quando dormem — dado sensível por inferência, mesmo sem nome).
+- A senha do Wi-Fi e as credenciais MQTT (firmware).
+- A tarifa configurada e o histórico de eventos (o que foi medido, quando).
+- A decisão do usuário de desligar aparelhos (o painel informa; ninguém
+  desliga nada sozinho nesta versão).
+
+## Atacantes e cenários
+
+| Ameaça | Impacto | Controle |
+|---|---|---|
+| Alguém na rede local publica telemetria falsa | Painel mostra consumo errado; relatório de economia mente | O painel é informativo (não atua); validação de faixa descarta leitura absurda; broker com auth + só localhost no compose |
+| Alguém publica comando falso no MQTT | Zera o acumulado ou muda o modo do simulador | Comandos por allowlist; `zerar_acumulado` só afeta acumulado (nunca desliga aparelho); broker com auth |
+| Broker exposto à internet | Telemetria da casa e comandos acessíveis de fora | `listener 1883 127.0.0.1` + compose em 127.0.0.1 + `allow_anonymous false`; documentado "nunca exponha" |
+| Credencial MQTT/Wi-Fi vazada no repo | Acesso à rede local e ao broker | `secrets.h` e `.env` no `.gitignore`; só `.example` commitado; Gitleaks com histórico completo no CI; secret scanning + push protection |
+| Tarifa maliciosa/inválida via API | Custo em R$ mente (ex.: tarifa negativa → custo negativo) | Validação server-side (0,01–10 R$/kWh); entrada fora da faixa → 400, nunca calculada |
+| Telemetria malformada (JSON, tipo errado, potência absurda) | Crash do painel ou custo inflado | Validação de toda leitura antes de usar; dado ruim é descartado; acumulador ignora intervalo absurdo e valor fora da faixa; testes adversários |
+| Dependência comprometida (supply chain) | Código malicioso no build | Lockfiles versionados; Dependabot; Trivy fs no CI; Actions fixadas por SHA + actions.lock; Semgrep SAST com SARIF |
+| Sensor com leitura errada (burden errado, ruído) | Falso standby ou consumo inventado | Banda de standby + sustentação de 10 min; fail-safe: fora da faixa → evento de falha; calibração documentada |
+| Interceptação do tráfego local | Leitura da rotina da casa | Rede local do usuário (o projeto não cria exposição nova); sem dado pessoal no payload; roadmap: TLS no broker |
+| Falta de energia / MQTT fora do ar | Perda de telemetria | Firmware acumula localmente; painel serve o último estado e avisa; degradação graciosa, nunca crash |
+
+## O que NÃO é ameaça deste projeto
+- O projeto não guarda dado pessoal (sem nome, endereço ou telefone — só
+  IDs de tomada e watts).
+- O projeto não promete medição fiscal: a potência aparente do SCT-013 é
+  uma estimativa, e o README/painel dizem isso.
+- O projeto não desliga aparelhos sozinho: não há atuador nesta versão.
+
+## Mapa OWASP (Top 10:2025 web + API Top 10:2023)
+- A01 Broken Access Control — broker com auth; API local-only (127.0.0.1).
+- A02 Security Misconfiguration — headers (CSP, nosniff, frame DENY); sem
+  segredo em código; compose sem exposição externa.
+- A03 Supply Chain — lockfiles, Dependabot, Trivy, SHA pins, actions.lock.
+- A04 Cryptographic Failures — sem segredo em texto claro; credencial só em
+  `.env`/`secrets.h` (não commitados). TLS no broker: roadmap (ver exceções).
+- A05 Injection — validação de entrada em toda rota e em toda leitura MQTT;
+  comando por allowlist; sem SQL.
+- A06 Insecure Design — fail-safe (falha de sensor → evento, nunca "normal");
+  sem atuador automático.
+- A07 Authentication Failures — MQTT com usuário/senha; sem auth caseira no
+  painel (serviço local).
+- A08 Integrity Failures — SBOM na release; CI verde obrigatório.
+- A09 Logging/Alerting — logs sem credencial; eventos persistidos localmente.
+- A10 Mishandling of Exceptional Conditions — erro em validação/autorização
+  resulta em negação/descarte, nunca em liberação (fail-closed); MQTT fora
+  do ar degrada com aviso, nunca crash.
+- API Top 10:2023 — BOLA: telemetria só das tomadas conhecidas; rate limiting
+  N/A (serviço local sem auth — registrado como decisão, não como gap).
+
+## Exceções registradas (baseline — regra 23)
+| # | Item | Justificativa | Risco | Gatilho de revisita | Prazo |
+|---|---|---|---|---|---|
+| E1 | TLS no broker MQTT local (A3/B3 parcial) | Broker só em localhost/rede local do usuário; TLS exige certificados gerenciados no ESP32 e no Mosquitto (complexidade de instalação para o usuário doméstico) | Alguém na rede local lê a telemetria (rotina da casa) | Próxima versão com guia de certificados, ou pedido de usuário | 2027-03-31 |
+| E2 | Rate limiting na API do painel (B8 parcial) | Serviço local (127.0.0.1), sem exposição externa e sem auth — o limite de payload (100 KB) e o timeout (30 s) já mitigam DoS local | DoS local por processo da própria máquina | Se o painel ganhar exposição em rede ou auth multiusuário | 2027-03-31 |
+
+> Nota: o firmware FOI compilado localmente nesta versão (`pio run -e esp32dev`
+> — SUCCESS; `pio test -e native` — 9/9), então não há exceção de build local.
+>
+> Nota (auditoria de dependências, 2026-12-08): o `npm audit --audit-level=high`
+> NÃO completou localmente — o endpoint da npm (`/-/npm/v1/security/advisories/bulk`)
+> deu timeout de rede duas vezes (inclusive com `--fetch-timeout=120000`), por
+> limitação da rede/proxy deste ambiente, não por achado. No lugar, a verificação
+> local foi feita na GitHub Advisory Database (via API): 109 pacotes de runtime
+> + 95 pacotes de dev conferidos um a um — nenhum com vulnerabilidade
+> HIGH/CRITICAL conhecida após as correções. A verificação encontrou e CORRIGIU
+> na mesma passada (regra 23): fastify 5.2.1 → 5.12.8 (vários HIGH, ex.:
+> GHSA-667r-xxjv-c9mm, GHSA-p68q-wchp-6fh7, GHSA-hwr6-493r-vm6h, GHSA-9q9j-q6p8-xq58),
+> vite 6.0.3 → 6.4.6 (HIGH GHSA-587h-7wmj-h5pm e GHSA-p9ff-h696-f583),
+> vitest 2.1.8 → 3.2.7 (CRITICAL GHSA-9crc-q9x8-hgqq e GHSA-5xrq-8626-4rwp) e
+> `overrides` de tinypool → 2.1.2 (CRITICAL GHSA-5gmw-xhrv-c9v3 e
+> GHSA-85c8-ppgw-ccpr; o vitest 3 ainda depende de tinypool 1.x, por isso o
+> override). Dois advisories HIGH encontrados foram RETIRADOS pelos autores
+> (esbuild GHSA-gv7w-rqvm-qjhr e picomatch GHSA-fc5q-39xc-vjpf) — não são
+> achados. O job `audit` do CI (`npm audit --audit-level=high`, bloqueante) é
+> a verificação autoritativa e roda na rede do GitHub — se ele falhar, o main
+> não fica verde.
+
+## Divulgação
+Ver `SECURITY.md`.

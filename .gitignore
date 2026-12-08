@@ -1,0 +1,17 @@
+# Dependências e builds
+node_modules/
+dist/
+coverage/
+.pio/
+build/
+
+# Segredos — NUNCA commitar
+.env
+firmware/src/secrets.h
+mosquitto/passwd
+panel/data/
+panel/auth/
+
+# Sistema
+.DS_Store
+*.log

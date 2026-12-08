@@ -1,0 +1,448 @@
+/**
+ * energia-fantasma — painel web (Fastify).
+ *
+ * - Assina energia-fantasma/telemetria (retain) e energia-fantasma/eventos
+ *   no Mosquitto (com usuário/senha — nunca broker aberto sem auth).
+ * - Sem broker, funciona em modo demonstração: o front-end tem um gerador
+ *   local de dados sintéticos (claramente marcado) e o servidor aceita
+ *   telemetria local validada em POST /api/telemetria (só localhost —
+ *   o servidor escuta em 127.0.0.1 por padrão).
+ * - API: GET /api/health, /api/state, /api/history, /api/events,
+ *   GET /api/relatorio, GET/POST /api/tarifa, POST /api/command,
+ *   POST /api/telemetria.
+ * - Eventos e tarifa persistidos em data/ (append-only local, sem nuvem).
+ * - Segurança: headers (CSP restritiva, nosniff, frame DENY...), limite
+ *   de payload (100 KB), timeout de conexão, validação de TODA entrada
+ *   (tarifa, comando, telemetria) antes de usar, erro genérico sem vazar
+ *   detalhe interno, logs sem credencial. Nenhum dado pessoal é registrado.
+ * - MQTT fora do ar: o painel continua servindo o último estado conhecido
+ *   e avisa — degradação graciosa, nunca crash (baseline A10/A22).
+ */
+import { createRequire } from "node:module";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import Fastify from "fastify";
+
+const require = createRequire(import.meta.url);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dirname, "..");
+const DATA_DIR = join(ROOT, "data");
+const EVENTS_FILE = join(DATA_DIR, "events.json");
+const CONFIG_FILE = join(DATA_DIR, "config.json");
+
+const BROKER = process.env.MQTT_BROKER ?? "";
+const MQTT_USER = process.env.MQTT_USER ?? "";
+const MQTT_PASS = process.env.MQTT_PASS ?? "";
+const PORT = Number(process.env.PORT ?? 3000);
+const HOST = process.env.HOST ?? "127.0.0.1";
+
+// Tarifa padrão: estimativa ANEEL ~R$ 0,85/kWh sem impostos (dez/2026) —
+// valor EDITÁVEL; confira a tarifa com impostos na sua conta de luz.
+const DEFAULT_TARIFF = 0.85;
+const TARIFF_MIN = 0.01;
+const TARIFF_MAX = 10;
+const OUTLET_MAX_W = 10000;
+const MAX_HISTORY = 300;
+const MAX_EVENTS = 500;
+const BODY_LIMIT = 100 * 1024; // 100 KB (baseline A20)
+
+const VALID_COMMANDS = new Set(["modo_noite", "modo_normal", "modo_ferias", "zerar_acumulado"]);
+const KNOWN_OUTLETS = new Set([
+  "tv-sala",
+  "videogame",
+  "decodificador",
+  "microondas",
+  "carregador",
+  "geladeira",
+]);
+// Potência de standby de referência (W) — mesma tabela do simulador; usada
+// pelo relatório quando ainda não há histórico medido.
+const STANDBY_REF_W = {
+  "tv-sala": 1.2,
+  videogame: 11,
+  decodificador: 8.5,
+  microondas: 3.2,
+  carregador: 0.6,
+  geladeira: 0,
+};
+const STANDBY_HOURS_DAY = {
+  "tv-sala": 19,
+  videogame: 22,
+  decodificador: 18,
+  microondas: 23.75,
+  carregador: 21,
+  geladeira: 0,
+};
+const OUTLET_NAMES = {
+  "tv-sala": "TV da sala",
+  videogame: "Videogame (modo repouso)",
+  decodificador: "Decodificador / TV a cabo",
+  microondas: "Micro-ondas (relógio)",
+  carregador: "Carregador de celular",
+  geladeira: "Geladeira",
+};
+
+export function validateTariff(input) {
+  let value;
+  if (typeof input === "number") value = input;
+  else if (typeof input === "string") {
+    const trimmed = input.trim().replace(",", ".");
+    if (trimmed === "") return { ok: false, error: "tarifa vazia" };
+    value = Number(trimmed);
+  } else return { ok: false, error: "tarifa deve ser um número" };
+  if (!Number.isFinite(value)) return { ok: false, error: "tarifa inválida" };
+  if (value < TARIFF_MIN) return { ok: false, error: `tarifa deve ser ao menos R$ ${TARIFF_MIN.toFixed(2)}/kWh` };
+  if (value > TARIFF_MAX) return { ok: false, error: `tarifa deve ser no máximo R$ ${TARIFF_MAX.toFixed(2)}/kWh` };
+  return { ok: true, value: Math.round(value * 10000) / 10000 };
+}
+
+export function validateReading(input) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return { ok: false, error: "leitura deve ser um objeto" };
+  }
+  if (typeof input.tomadaId !== "string" || !KNOWN_OUTLETS.has(input.tomadaId)) {
+    return { ok: false, error: "tomadaId desconhecido" };
+  }
+  if (typeof input.potenciaW !== "number" || !Number.isFinite(input.potenciaW)) {
+    return { ok: false, error: "potenciaW deve ser um número" };
+  }
+  if (input.potenciaW < 0 || input.potenciaW > OUTLET_MAX_W) {
+    return { ok: false, error: `potenciaW fora da faixa (0–${OUTLET_MAX_W} W)` };
+  }
+  if (input.tensaoV !== undefined) {
+    if (typeof input.tensaoV !== "number" || !Number.isFinite(input.tensaoV) || input.tensaoV < 0 || input.tensaoV > 300) {
+      return { ok: false, error: "tensaoV fora da faixa (0–300 V)" };
+    }
+  }
+  if (input.correnteA !== undefined) {
+    if (typeof input.correnteA !== "number" || !Number.isFinite(input.correnteA) || input.correnteA < 0 || input.correnteA > 50) {
+      return { ok: false, error: "correnteA fora da faixa (0–50 A)" };
+    }
+  }
+  if (typeof input.ts !== "string" || Number.isNaN(Date.parse(input.ts))) {
+    return { ok: false, error: "ts inválido (esperado ISO 8601)" };
+  }
+  return { ok: true, reading: { ...input } };
+}
+
+export function buildReport(tariff) {
+  // Relatório de economia a partir da tabela de referência (mesmos valores
+  // do simulador). Quando houver histórico medido, o painel usa o medido;
+  // sem histórico, usa a referência — sempre marcado como estimativa.
+  const defs = [
+    { id: "noite", nome: "Desligar à noite", descricao: "Desligue os aparelhos da tomada (ou da régua) ao dormir — 8 h por dia sem standby.", horasPorDia: 8 },
+    { id: "regua", nome: "Régua com interruptor", descricao: "Uma régua com interruptor corta 100% do standby de tudo que está nela, com um clique.", horasPorDia: 24 },
+    { id: "fim-de-semana", nome: "Desligar no fim de semana", descricao: "Desligue tudo quando sair no fim de semana (2 dias por semana).", horasPorDia: (2 / 7) * 24 },
+    { id: "ausencia", nome: "Desligar ao sair de casa", descricao: "Desligue ao sair para o trabalho — 12 h por dia sem standby.", horasPorDia: 12 },
+  ];
+  let standbyWattsAvg = 0;
+  let totalKwhMes = 0;
+  for (const id of Object.keys(STANDBY_REF_W)) {
+    if (id === "geladeira") continue;
+    standbyWattsAvg += (STANDBY_REF_W[id] * STANDBY_HOURS_DAY[id]) / 24;
+    totalKwhMes += (STANDBY_REF_W[id] * STANDBY_HOURS_DAY[id] * 30) / 1000;
+  }
+  const cenarios = defs.map((d) => {
+    const kwhMes = (standbyWattsAvg * d.horasPorDia * 30) / 1000;
+    const reaisMes = kwhMes * tariff;
+    return {
+      id: d.id,
+      nome: d.nome,
+      descricao: d.descricao,
+      horasPorDia: Math.round(d.horasPorDia * 100) / 100,
+      kwhMes: Math.round(kwhMes * 1000) / 1000,
+      reaisMes: Math.round(reaisMes * 100) / 100,
+      reaisAno: Math.round(reaisMes * 12 * 100) / 100,
+    };
+  });
+  const totalReaisMes = totalKwhMes * tariff;
+  return {
+    cenarios,
+    totalStandbyKwhMes: Math.round(totalKwhMes * 1000) / 1000,
+    totalReaisMes: Math.round(totalReaisMes * 100) / 100,
+    totalReaisAno: Math.round(totalReaisMes * 12 * 100) / 100,
+    aviso:
+      "Valores estimados com base na tarifa configurada. Confira a tarifa na sua conta de luz.",
+  };
+}
+
+export function createServer({ mqttClient = null, clock = () => new Date() } = {}) {
+  const app = Fastify({
+    logger: false,
+    bodyLimit: BODY_LIMIT,
+    connectionTimeout: 30_000,
+    trustProxy: false,
+  });
+
+  // Headers de segurança (baseline A7) em TODAS as respostas.
+  // onSend recebe (request, reply, payload) e DEVE devolver o payload.
+  app.addHook("onSend", async (_req, reply, payload) => {
+    reply.header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    return payload;
+  });
+
+  // Erro genérico, sem vazar detalhe interno (baseline A8).
+  app.setErrorHandler((error, _req, reply) => {
+    const status = error.statusCode && error.statusCode < 500 ? error.statusCode : 500;
+    if (status >= 500) {
+      reply.code(500).send({ error: "erro interno — tente novamente" });
+    } else {
+      reply.code(status).send({ error: error.message ?? "requisição inválida" });
+    }
+  });
+
+  let tariff = DEFAULT_TARIFF;
+  let lastTelemetry = null;
+  let history = [];
+  let events = [];
+  const accumulators = new Map(); // tomadaId -> { totalKwh, standbyKwh, lastTsMs }
+
+  if (existsSync(CONFIG_FILE)) {
+    try {
+      const cfg = JSON.parse(readFileSync(CONFIG_FILE, "utf-8"));
+      const v = validateTariff(cfg.tarifa);
+      if (v.ok) tariff = v.value;
+    } catch {
+      // Config inválida: mantém o padrão (nunca quebra).
+    }
+  }
+  if (existsSync(EVENTS_FILE)) {
+    try {
+      const parsed = JSON.parse(readFileSync(EVENTS_FILE, "utf-8"));
+      if (Array.isArray(parsed)) events = parsed.filter((e) => e && typeof e.tipo === "string");
+    } catch {
+      events = [];
+    }
+  }
+
+  function persistConfig() {
+    try {
+      mkdirSync(DATA_DIR, { recursive: true });
+      writeFileSync(CONFIG_FILE, JSON.stringify({ tarifa: tariff }, null, 2));
+    } catch {
+      // Persistência é melhor-esforço; a tarifa em memória continua valendo.
+    }
+  }
+
+  function persistEvents() {
+    try {
+      mkdirSync(DATA_DIR, { recursive: true });
+      writeFileSync(EVENTS_FILE, JSON.stringify(events.slice(-MAX_EVENTS), null, 2));
+    } catch {
+      // Melhor-esforço (ver persistConfig).
+    }
+  }
+
+  function addEvent(tipo, detalhe) {
+    const ev = { tipo, detalhe, ts: clock().toISOString() };
+    events.push(ev);
+    if (events.length > MAX_EVENTS) events = events.slice(-MAX_EVENTS);
+    persistEvents();
+    return ev;
+  }
+
+  function accumulate(tomada) {
+    const acc = accumulators.get(tomada.tomadaId) ?? { totalKwh: 0, standbyKwh: 0, lastTsMs: null };
+    const tsMs = Date.parse(tomada.ts);
+    if (acc.lastTsMs !== null && Number.isFinite(tsMs)) {
+      const dtHours = (tsMs - acc.lastTsMs) / 3_600_000;
+      if (dtHours > 0 && dtHours <= 1) {
+        const kwh = (tomada.potenciaW * dtHours) / 1000;
+        acc.totalKwh += kwh;
+        if (tomada.estado === "standby") acc.standbyKwh += kwh;
+      }
+    }
+    if (Number.isFinite(tsMs)) acc.lastTsMs = tsMs;
+    accumulators.set(tomada.tomadaId, acc);
+  }
+
+  function onTelemetry(payload) {
+    let data;
+    try {
+      data = JSON.parse(payload.toString());
+    } catch {
+      return; // Telemetria malformada: descartada, nunca quebra o painel.
+    }
+    if (typeof data !== "object" || data === null || !Array.isArray(data.tomadas)) return;
+    const tomadas = [];
+    for (const raw of data.tomadas) {
+      const check = validateReading(raw);
+      if (!check.ok) continue; // leitura inválida descartada, as demais seguem
+      const t = { ...check.reading, nome: OUTLET_NAMES[check.reading.tomadaId] ?? check.reading.tomadaId };
+      t.estado = raw.estado === "ligado" || raw.estado === "standby" ? raw.estado : "desligado";
+      if (typeof raw.potenciaW === "number" && raw.potenciaW >= 0.5 && raw.potenciaW <= 15) t.estado = "standby";
+      else if (typeof raw.potenciaW === "number" && raw.potenciaW > 15) t.estado = "ligado";
+      else t.estado = "desligado";
+      tomadas.push(t);
+      accumulate(t);
+    }
+    if (tomadas.length === 0) return;
+    const potenciaTotalW = Math.round(tomadas.reduce((a, t) => a + t.potenciaW, 0) * 10) / 10;
+    const standbyTotalW = Math.round(
+      tomadas.filter((t) => t.estado === "standby").reduce((a, t) => a + t.potenciaW, 0) * 10,
+    ) / 10;
+    lastTelemetry = {
+      tomadas,
+      potenciaTotalW,
+      standbyTotalW,
+      ts: typeof data.ts === "string" ? data.ts : clock().toISOString(),
+      cenario: typeof data.cenario === "string" ? data.cenario : "normal",
+      receivedAt: clock().toISOString(),
+    };
+    history.push(lastTelemetry);
+    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+  }
+
+  function onEvent(payload) {
+    try {
+      const ev = JSON.parse(payload.toString());
+      if (typeof ev.tipo !== "string" || typeof ev.detalhe !== "string") return;
+      events.push({ tipo: ev.tipo.slice(0, 64), detalhe: ev.detalhe.slice(0, 280), ts: ev.ts ?? clock().toISOString() });
+      if (events.length > MAX_EVENTS) events = events.slice(-MAX_EVENTS);
+      persistEvents();
+    } catch {
+      // Evento malformado: ignorado.
+    }
+  }
+
+  if (mqttClient) {
+    mqttClient.on("message", (topic, payload) => {
+      if (topic === "energia-fantasma/telemetria") onTelemetry(payload);
+      if (topic === "energia-fantasma/eventos") onEvent(payload);
+    });
+    mqttClient.subscribe?.("energia-fantasma/telemetria");
+    mqttClient.subscribe?.("energia-fantasma/eventos");
+  }
+
+  function acumulado() {
+    return [...KNOWN_OUTLETS].map((id) => {
+      const acc = accumulators.get(id) ?? { totalKwh: 0, standbyKwh: 0 };
+      return {
+        tomadaId: id,
+        nome: OUTLET_NAMES[id],
+        totalKwh: Math.round(acc.totalKwh * 10000) / 10000,
+        standbyKwh: Math.round(acc.standbyKwh * 10000) / 10000,
+        custoTotal: Math.round(acc.totalKwh * tariff * 100) / 100,
+        custoStandby: Math.round(acc.standbyKwh * tariff * 100) / 100,
+      };
+    });
+  }
+
+  app.get("/api/health", async () => ({
+    ok: true,
+    broker: BROKER || "não configurado (modo demonstração)",
+    mqtt: mqttClient ? "conectado" : "sem broker",
+    state: lastTelemetry ? "com dados" : "sem dados",
+  }));
+
+  app.get("/api/state", async () => ({
+    telemetry: lastTelemetry,
+    events: events.slice(-20).reverse(),
+    tarifa: tariff,
+    acumulado: acumulado(),
+  }));
+
+  app.get("/api/history", async () => ({ history: history.slice(-120) }));
+
+  app.get("/api/events", async () => ({ events: events.slice(-100).reverse() }));
+
+  app.get("/api/relatorio", async () => buildReport(tariff));
+
+  app.get("/api/tarifa", async () => ({ tarifa: tariff }));
+
+  app.post("/api/tarifa", async (req, reply) => {
+    const body = req.body ?? {};
+    const v = validateTariff(body.tarifa);
+    if (!v.ok) return reply.code(400).send({ error: v.error });
+    tariff = v.value;
+    persistConfig();
+    addEvent("tarifa", `tarifa configurada: R$ ${tariff.toFixed(2)}/kWh`);
+    return { ok: true, tarifa: tariff };
+  });
+
+  app.post("/api/command", async (req, reply) => {
+    const { acao } = req.body ?? {};
+    if (typeof acao !== "string" || !VALID_COMMANDS.has(acao)) {
+      return reply.code(400).send({ error: "ação inválida", validas: [...VALID_COMMANDS] });
+    }
+    if (acao === "zerar_acumulado") {
+      accumulators.clear();
+      history = [];
+      addEvent("comando", "acumulado zerado pelo painel");
+      return { ok: true, acao, via: "local" };
+    }
+    const payload = JSON.stringify({ acao, ts: clock().toISOString() });
+    if (mqttClient) mqttClient.publish?.("energia-fantasma/comando", payload);
+    addEvent("comando", `comando enviado pelo painel: ${acao}`);
+    return { ok: true, acao, via: mqttClient ? "mqtt" : "local (sem broker)" };
+  });
+
+  // Ingestão local de telemetria (só localhost — o servidor escuta em
+  // 127.0.0.1 por padrão). Usada pelos testes e pela demonstração sem
+  // broker. Toda leitura é validada antes de entrar no estado.
+  app.post("/api/telemetria", async (req, reply) => {
+    const body = req.body ?? {};
+    if (!Array.isArray(body.tomadas)) {
+      return reply.code(400).send({ error: "esperado { tomadas: [...] }" });
+    }
+    if (body.tomadas.length > 32) {
+      return reply.code(400).send({ error: "muitas tomadas (máximo 32)" });
+    }
+    onTelemetry(JSON.stringify(body));
+    return { ok: true, recebidas: body.tomadas.length };
+  });
+
+  // Front-end React (build em dist/).
+  const dist = join(ROOT, "dist");
+  if (existsSync(join(dist, "index.html"))) {
+    const fastifyStatic = require("@fastify/static");
+    app.register(fastifyStatic, { root: dist, prefix: "/" });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.raw.url.startsWith("/api/")) return reply.code(404).send({ error: "rota não encontrada" });
+      return reply.sendFile("index.html");
+    });
+  } else {
+    app.get("/", async () => ({
+      aviso: "painel React ainda não compilado — rode `npm run build` em panel/",
+      api: ["/api/health", "/api/state", "/api/events", "/api/history", "/api/relatorio", "/api/tarifa"],
+    }));
+  }
+
+  return { app, onTelemetry, onEvent, addEvent, validateTariff, validateReading, buildReport, getState: () => ({ lastTelemetry, events, history, tariff }) };
+}
+
+// Execução direta: `node server/server.mjs`
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { app, onTelemetry, onEvent } = createServer();
+  let mqttClient = null;
+  if (BROKER) {
+    const mqtt = await import("mqtt").catch(() => null);
+    if (mqtt) {
+      const options = {};
+      if (MQTT_USER) options.username = MQTT_USER;
+      if (MQTT_PASS) options.password = MQTT_PASS;
+      mqttClient = mqtt.default.connect(BROKER, options);
+      mqttClient.on("connect", () => console.log(`energia-fantasma: painel conectado ao broker ${BROKER}`));
+      mqttClient.on("error", (err) => {
+        // Broker fora do ar: o painel continua no ar com o último estado.
+        console.error("MQTT (painel segue sem broker):", err.message);
+      });
+      mqttClient.on("message", (topic, payload) => {
+        if (topic === "energia-fantasma/telemetria") onTelemetry(payload);
+        if (topic === "energia-fantasma/eventos") onEvent(payload);
+      });
+      mqttClient.subscribe("energia-fantasma/telemetria");
+      mqttClient.subscribe("energia-fantasma/eventos");
+    } else {
+      console.warn("energia-fantasma: pacote mqtt não instalado no painel — modo demonstração");
+    }
+  }
+  await app.listen({ port: PORT, host: HOST });
+  console.log(`energia-fantasma: painel ouvindo em ${HOST}:${PORT}${BROKER ? "" : " (sem broker — modo demonstração)"}`);
+}

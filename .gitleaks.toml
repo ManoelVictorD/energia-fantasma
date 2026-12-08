@@ -1,0 +1,4 @@
+# Gitleaks — sem allowlist de propósito: nenhum arquivo versionado contém
+# segredo, nem falso. Os testes geram valores falsos em tempo de execução.
+[extend]
+useDefault = true
