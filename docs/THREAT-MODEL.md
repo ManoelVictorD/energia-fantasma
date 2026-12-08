@@ -119,13 +119,14 @@ não ignorados:
   alerta HIGH do Dependabot — GHSA-qx49, corrigido só no mcp 1.30.0.
   Não foi usado arquivo `requirements.txt` com hash neste repo.)
 - **PinnedDependenciesID — `downloadThenRun` em
-  `scripts/test-e2e-local.sh:132` (falso positivo):** o Scorecard
-  sinaliza o padrão `curl … | node -e` como "baixar e executar". Aqui
-  o `curl` busca `http://127.0.0.1:$PANEL_PORT/api/relatorio` — o
-  painel local que o próprio script acabou de subir — e o `node -e`
-  só faz o parse do JSON da resposta (não há código baixado nem
-  executado; a origem é localhost, não a internet). Não há o que
-  fixar: o script é de teste local, não de pipeline.
+  `scripts/test-e2e-local.sh:132` (corrigido, 08/12/2026):** o Scorecard
+  sinalizava o padrão `curl … | node -e` como "baixar e executar". Era
+  um falso positivo (o `curl` buscava `http://127.0.0.1:$PANEL_PORT/
+  api/relatorio` — o painel local que o próprio script subiu — e o
+  `node -e` só fazia o parse do JSON), mas o padrão foi removido mesmo
+  assim no commit `6c0c4d7`: a resposta agora vai para um arquivo
+  temporário antes da validação. O alerta deve fechar no próximo
+  rescan do Scorecard.
 - **VulnerabilitiesID:** reflete os alertas do Dependabot. Correção da
   auditoria de 08/12: o simulador estava em vitest 3.2.7 com 3 alertas
   MEDIUM abertos (GHSA-82fw-gwwq-j7x9 em vitest e @vitest/mocker,
