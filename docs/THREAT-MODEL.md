@@ -54,7 +54,7 @@
 ## Exceções registradas (baseline — regra 23)
 | # | Item | Justificativa | Risco | Gatilho de revisita | Prazo |
 |---|---|---|---|---|---|
-| E1 | TLS no broker MQTT local — PARCIAL em 2026-12-08 (auditoria) | LADO CLIENTE RESOLVIDO: certificados gerados (`mosquitto/certs/`, CA até 2036-12-05); painel e simulador passam a CA ao cliente MQTT e falham fechados sem ela; TLS sem CA rejeitado e texto claro recusado — verificado ao vivo em `docs/TESTE-ADVERSARIO.md` (broker aedes em `/tmp/mqtt-e2e/`, não o Mosquitto). LADO BROKER PENDENTE: o `mosquitto/mosquitto.conf` do repo só tem o listener 1883 em texto claro — a config TLS (listener 8883 + certfile/keyfile/cafile) e o `MQTT_BROKER=mqtts://` no compose foram perdidas no incidente de sincronização de 08/12 ~10:13 e ainda não foram repostas (executor dedicado: TLS/MQTT). Enquanto isso o broker só escuta em 127.0.0.1 com autenticação obrigatória — o risco residual é local | Alguém na máquina lê a telemetria (rotina da casa) | Reposição da config TLS do Mosquitto + e2e com o Mosquitto (não só aedes) | Assim que o executor repuser (item rastreado no relatório de auditoria 08/12) |
+| E1 | TLS no broker MQTT local — RESOLVIDO em 2026-12-08 | Config TLS reposta (`mosquitto/mosquitto.conf`: listener 8883 + cafile/certfile/keyfile, sem listener 1883) e `docker-compose.yml` com `mqtts://mosquitto:8883` + volume de certs; painel e simulador passam a CA e falham fechados sem ela; firmware com `WiFiClientSecure` + `setCACert` (ramo verificado com `pio run -e esp32dev` SUCCESS); end-to-end com o Mosquitto real 2.0.21 passou em 2026-12-08 (TLS sem CA rejeitado, texto claro recusado, telemetria + comando + rate limiting OK) — ver `docs/TESTE-ADVERSARIO.md` | Alguém na rede local lê a telemetria (rotina da casa) | — | — |
 | E2 | Rate limiting na API do painel — RESOLVIDO em 2026-12-08 | Hook `onRequest` em `/api/*` com baldes GET/POST por IP (120 GET/min, 30 POST/min), 429 + `Retry-After`; rajada ao vivo de 150 GETs retornou 34×429; teste `panel/server/rateLimit.test.mjs` 4/4 e passo no CI — ver `docs/TESTE-ADVERSARIO.md` | DoS local por processo da própria máquina | Se o painel ganhar exposição em rede ou auth multiusuário | — |
 
 > Nota: o firmware FOI compilado localmente nesta versão (`pio run -e esp32dev`
@@ -109,35 +109,48 @@ não ignorados:
   Hub), fechando os dois alertas; a imagem do Mosquitto no compose
   também foi fixada por digest
   (`eclipse-mosquitto:2.0.21@sha256:94f5a3d7…`) na auditoria de 08/12.
-- **PinnedDependenciesID — `pipCommand` (limitação conhecida):** o
-  Scorecard exige que comandos `pip install` sejam fixados por hash.
-  Hash pinning no PyPI é incompatível com os pins exatos do próprio
-  Semgrep: o semgrep 1.188.0 (o mais recente) exige `mcp==1.29.0`
-  exato, e um arquivo `requirements.txt` com hash fixando `mcp==1.29.0`
-  **cria** um alerta HIGH do Dependabot (GHSA-qx49, corrigido só no
-  mcp 1.30.0) — trocar um item de maturidade por uma vulnerabilidade
-  HIGH seria pior. Por isso o Semgrep é instalado por pin de versão
-  (`pipx install semgrep==1.188.0`), que é a mitigação aplicada, e o
-  sub-item fica documentado como limitação conhecida. Não foi usado
-  arquivo `requirements.txt` com hash neste repo.
+- **PinnedDependenciesID — `pipCommand` (resolvido, 08/12/2026):** o
+  workflow não tem mais nenhum comando `pip install` — o Semgrep é
+  instalado só via `pipx install semgrep==1.188.0` (pin de versão) e o
+  fallback `pip install` foi removido do `ci.yml`. Sem comando pip, o
+  sub-item não se aplica e o alerta do Scorecard fechou. (O porquê de
+  não usar `requirements.txt` com hash: o semgrep 1.188.0, o mais
+  recente, exige `mcp==1.29.0` exato, e fixar esse hash criaria um
+  alerta HIGH do Dependabot — GHSA-qx49, corrigido só no mcp 1.30.0.
+  Não foi usado arquivo `requirements.txt` com hash neste repo.)
 - **PinnedDependenciesID — `downloadThenRun` em
-  `scripts/test-e2e-local.sh:132` (falso positivo):** o Scorecard
-  sinaliza o padrão `curl … | node -e` como "baixar e executar". Aqui
-  o `curl` busca `http://127.0.0.1:$PANEL_PORT/api/relatorio` — o
-  painel local que o próprio script acabou de subir — e o `node -e`
-  só faz o parse do JSON da resposta (não há código baixado nem
-  executado; a origem é localhost, não a internet). Não há o que
-  fixar: o script é de teste local, não de pipeline.
+  `scripts/test-e2e-local.sh:132` (corrigido, 08/12/2026):** o Scorecard
+  sinalizava o padrão `curl … | node -e` como "baixar e executar". Era
+  um falso positivo (o `curl` buscava `http://127.0.0.1:$PANEL_PORT/
+  api/relatorio` — o painel local que o próprio script subiu — e o
+  `node -e` só fazia o parse do JSON), mas o padrão foi removido mesmo
+  assim no commit `6c0c4d7`: a resposta agora vai para um arquivo
+  temporário antes da validação. O alerta deve fechar no próximo
+  rescan do Scorecard.
 - **VulnerabilitiesID:** reflete os alertas do Dependabot. Correção da
   auditoria de 08/12: o simulador estava em vitest 3.2.7 com 3 alertas
   MEDIUM abertos (GHSA-82fw-gwwq-j7x9 em vitest e @vitest/mocker,
-  GHSA-qxg6-89mg-rqv8 em @vitest/mocker) — a nota anterior falava em
-  re-bump para 5.1.2, mas o `simulator/package.json` estava de fato em
-  3.2.7. Corrigido agora: vitest `3.2.7 → ^4.1.12` (o 4.1.12 cobre os
-  dois GHSAs: corrigidos em 4.1.11 e 4.1.12), @vitest/mocker 4.1.12 no
-  lock, 32/32 testes do simulador + typecheck verdes. Os 3 alertas
-  fecham no próximo rescan do Dependabot. Se um novo alerta surgir, o
+  GHSA-qxg6-89mg-rqv8 em @vitest/mocker). Corrigido: vitest `3.2.7 →
+  ^4.1.12` (o 4.1.12 cobre os dois GHSAs, corrigidos em 4.1.11 e
+  4.1.12), @vitest/mocker 4.1.12 no lock, 32/32 testes do simulador +
+  typecheck verdes. **Os 3 alertas já fecharam** (Dependabot: 0
+  abertos, conferido ao vivo em 08/12). Se um novo alerta surgir, o
   Dependabot abre PR e a correção segue a regra 23.
+
+## A5 — secret scanning avançado (indisponível na conta pessoal)
+
+Os controles `secret_scanning_non_provider_patterns` e
+`secret_scanning_validity_checks` (baseline A5) **não existem para
+este repositório**: o GitHub só os oferece para repositórios de
+**organização** no plano Team com Secret Protection. Verificado em
+08/12/2026 por API (PATCH sem efeito) e pela interface web — as opções
+não aparecem nas configurações do repositório, porque a conta é
+pessoal. **Compensação vigente:** o Gitleaks roda no CI com varredura
+de histórico completo e cobre segredos genéricos (o que os padrões
+não-provedores cobririam); o secret scanning e o push protection do
+GitHub estão ativos. Ligar esses dois controles exigiria transferir o
+repositório para uma organização no GitHub Team (plano pago) — decisão
+do Manoel, não tomada aqui.
 
 ## Auditoria 08/12 — conformidade (regras 1–23 + baseline)
 
@@ -145,6 +158,13 @@ não ignorados:
 - **A26 (plano de incidente):** criado em `docs/INCIDENT-RESPONSE.md` (5 cenários: credencial vazada, broker comprometido, painel sob abuso, firmware com falha, exposição acidental) — antes não existia nenhum plano documentado.
 - **A3 (SBOM):** o job `sbom` já existia no CI; os 3 alertas do Dependabot do simulador foram fechados com o bump do vitest (ver VulnerabilitiesID acima).
 - **A32 (runtime):** Node 24.22.3 fixado no CI (×3) e nos `engines`; sem Python como runtime.
+  - **Passada 2 (09/12/2026):** a passada 1 marcou "engines sem versão
+    Node identificável" olhando só o `package.json` da raiz — ele era um
+    stub sem `engines` (só `panel/` e `simulator/` tinham). O runtime já
+    era pinado onde roda (setup-node 24.22.3 ×3 + check de versão no job
+    de testes + `engines` nos dois pacotes); mesmo assim o `engines:
+    {node: >=24.22.3}` foi adicionado também ao `package.json` da raiz
+    nesta passada, para o item ficar identificável em qualquer leitura.
 - **A17 (SHA pins):** actions fixadas por SHA + `actions.lock`; imagens por digest (panel + Mosquitto).
 - **Item contestado (hash pinning do Semgrep):** neste repo o Semgrep já era instalado por pin de versão (`pipx install semgrep==1.188.0`, com fallback pip) e nunca houve arquivo de requirements — a posição documentada aqui (pin de versão como mitigação) é a mesma adotada pela auditoria dupla nos demais repos do lote. Alternativa documentada no lote: fixar o Python 3.12 no CI via setup-python + manter o arquivo — decisão pendente do Manoel/pai.
 - **E1 (TLS do broker):** ver a correção na tabela de exceções acima — o lado broker está pendente de reposição pelo executor dedicado (item rastreado, não dado como concluído).

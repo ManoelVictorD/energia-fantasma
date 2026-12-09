@@ -9,9 +9,11 @@
 // - O ESP32 NÃO decide nada de segurança física: ele MEDE e REPORTA. Não há
 //   relé de corte nesta versão (roadmap) — o "corte" é você desligando da
 //   tomada, guiado pelo painel.
-// - A telemetria é local (MQTT na rede local, com usuário/senha). O broker
-//   NUNCA é exposto à internet. Sem Wi-Fi/MQTT, o ESP32 continua medindo e
-//   acumulando localmente; a telemetria volta quando a rede voltar.
+// - A telemetria é local (MQTT TLS na rede local, com usuário/senha e
+//   CA local — o broker só escuta mqtts://8883 e o ESP32 valida a
+//   cadeia; sem a CA não há conexão). O broker NUNCA é exposto à
+//   internet. Sem Wi-Fi/MQTT, o ESP32 continua medindo e acumulando
+//   localmente; a telemetria volta quando a rede voltar.
 // - Wi-Fi e MQTT via secrets.h (gerado a partir de .env, nunca commitado).
 // - Valores em R$ são ESTIMATIVAS com base na tarifa configurada — confira
 //   a tarifa na sua conta de luz.
@@ -40,6 +42,12 @@
 #define MQTT_PORT 1883
 #define MQTT_USER ""
 #define MQTT_PASSWORD ""
+#endif
+
+// WiFiClientSecure SÓ depois do secrets.h: o flag MQTT_CA_CERT_PRESENT
+// é definido lá (o gerador emite a CA como constante, não macro).
+#ifdef MQTT_CA_CERT_PRESENT
+#include <WiFiClientSecure.h>
 #endif
 
 using namespace energiafantasma;
@@ -72,8 +80,20 @@ static constexpr const char* kMqttTopicTelemetry = "energia-fantasma/telemetria"
 static constexpr const char* kMqttTopicEvents = "energia-fantasma/eventos";
 static constexpr const char* kMqttTopicCommand = "energia-fantasma/comando";
 
+// ---- MQTT (TLS obrigatório com CA real; falha fechada sem ela) ----
+// Com secrets.h gerado (MQTT_CA_CERT_PRESENT definido): o ESP32 usa
+// WiFiClientSecure, valida a cadeia do broker com a CA local e só fala
+// mqtts://8883. Sem secrets.h (ex.: build no CI, placeholders sem
+// credencial): usa o cliente sem TLS, mas o broker só escuta TLS —
+// então não conecta (falha fechada). NÃO existe fallback para texto
+// claro com credencial real.
+#ifdef MQTT_CA_CERT_PRESENT
+static WiFiClientSecure wifiClientSecure;
+static PubSubClient mqttClient(wifiClientSecure);
+#else
 static WiFiClient wifiClient;
 static PubSubClient mqttClient(wifiClient);
+#endif
 
 // Tarifa configurável por comando MQTT (R$/kWh). Padrão: estimativa ANEEL.
 static float gTariff = 0.85f;
@@ -215,6 +235,9 @@ void setup() {
   if (strlen(WIFI_SSID) > 0) {
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   }
+#ifdef MQTT_CA_CERT_PRESENT
+  wifiClientSecure.setCACert(MQTT_CA_CERT);
+#endif
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   mqttClient.setCallback(onMqttMessage);
   mqttClient.setBufferSize(2048);

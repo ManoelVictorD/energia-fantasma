@@ -69,9 +69,12 @@ if [ "$missing" = "1" ]; then exit 1; fi
   printf '#define MQTT_PASSWORD "%s"\n' "$MQTT_PASS"
   echo ""
   echo "// Certificado da CA local (mosquitto/certs/ca.crt)."
-  echo '#define MQTT_CA_CERT R"PEM('
+  echo "// (constante, não #define: um #define não pode atravessar linhas —"
+  echo "// o raw string multi-linha como macro não compila.)"
+  echo "#define MQTT_CA_CERT_PRESENT 1"
+  echo 'static const char MQTT_CA_CERT[] = R"PEM('
   cat "$CA_FILE"
-  echo ')PEM"'
+  echo ')PEM";'
 } > "$OUT"
 
 echo "secrets.h gerado em firmware/src/secrets.h (não commitado)."
