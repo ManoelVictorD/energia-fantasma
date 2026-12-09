@@ -158,6 +158,13 @@ do Manoel, não tomada aqui.
 - **A26 (plano de incidente):** criado em `docs/INCIDENT-RESPONSE.md` (5 cenários: credencial vazada, broker comprometido, painel sob abuso, firmware com falha, exposição acidental) — antes não existia nenhum plano documentado.
 - **A3 (SBOM):** o job `sbom` já existia no CI; os 3 alertas do Dependabot do simulador foram fechados com o bump do vitest (ver VulnerabilitiesID acima).
 - **A32 (runtime):** Node 24.22.3 fixado no CI (×3) e nos `engines`; sem Python como runtime.
+  - **Passada 2 (09/12/2026):** a passada 1 marcou "engines sem versão
+    Node identificável" olhando só o `package.json` da raiz — ele era um
+    stub sem `engines` (só `panel/` e `simulator/` tinham). O runtime já
+    era pinado onde roda (setup-node 24.22.3 ×3 + check de versão no job
+    de testes + `engines` nos dois pacotes); mesmo assim o `engines:
+    {node: >=24.22.3}` foi adicionado também ao `package.json` da raiz
+    nesta passada, para o item ficar identificável em qualquer leitura.
 - **A17 (SHA pins):** actions fixadas por SHA + `actions.lock`; imagens por digest (panel + Mosquitto).
 - **Item contestado (hash pinning do Semgrep):** neste repo o Semgrep já era instalado por pin de versão (`pipx install semgrep==1.188.0`, com fallback pip) e nunca houve arquivo de requirements — a posição documentada aqui (pin de versão como mitigação) é a mesma adotada pela auditoria dupla nos demais repos do lote. Alternativa documentada no lote: fixar o Python 3.12 no CI via setup-python + manter o arquivo — decisão pendente do Manoel/pai.
 - **E1 (TLS do broker):** ver a correção na tabela de exceções acima — o lado broker está pendente de reposição pelo executor dedicado (item rastreado, não dado como concluído).
