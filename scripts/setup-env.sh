@@ -5,7 +5,7 @@
 # que algo instalado sobreviveu a uma troca de VM.
 set -uo pipefail
 
-NODE_DIR="$HOME/workspace/tools/node-24.22.3/bin"
+NODE_DIR="$HOME/workspace/tools/node-24.24.0/bin"
 FAIL=0
 
 check() {
@@ -14,9 +14,9 @@ check() {
 
 if [ -x "$NODE_DIR/node" ]; then
   VER="$("$NODE_DIR/node" --version)"
-  if [ "$VER" = "v24.22.3" ]; then check "Node $VER" ok ""; else check "Node $VER" falta "esperado v24.22.3 em $NODE_DIR"; fi
+  if [ "$VER" = "v24.24.0" ]; then check "Node $VER" ok ""; else check "Node $VER" falta "esperado v24.24.0 em $NODE_DIR"; fi
 else
-  check "Node 24.22.3" falta "esperado em $NODE_DIR"
+  check "Node 24.24.0" falta "esperado em $NODE_DIR"
 fi
 
 command -v docker >/dev/null 2>&1 && check "Docker" ok "" || check "Docker" falta "necessário para o broker Mosquitto (ou use o painel em modo demonstração)"

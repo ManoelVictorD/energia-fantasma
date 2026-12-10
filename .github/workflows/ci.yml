@@ -27,19 +27,19 @@ jobs:
           fetch-depth: 0 # histórico completo para o Gitleaks
           persist-credentials: false
 
-      - name: Setup Node.js 24.22.3 (baseline A32)
+      - name: Setup Node.js 24.24.0 (baseline A32)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
           cache-dependency-path: |
             simulator/package-lock.json
             panel/package-lock.json
 
-      - name: Conferir runtime (Node >= 24.22.3)
+      - name: Conferir runtime (Node >= 24.24.0)
         run: |
           node --version
-          node -e "const [maj, min, pat] = process.versions.node.split('.').map(Number); if (maj !== 24 || min < 22 || (min === 22 && pat < 3)) { console.error('Node abaixo do mínimo A32 (24.22.3)'); process.exit(1); }"
+          node -e "const [maj, min, pat] = process.versions.node.split('.').map(Number); if (maj !== 24 || min < 24) { console.error('Node abaixo do mínimo A32 (24.24.0)'); process.exit(1); }"
 
       - name: Instalar dependências (simulador)
         working-directory: simulator
@@ -98,10 +98,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 24.22.3
+      - name: Setup Node.js 24.24.0
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
 
       - name: npm audit (simulador — sem HIGH/CRITICAL)
         working-directory: simulator
@@ -211,10 +211,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js 24.22.3
+      - name: Setup Node.js 24.24.0
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
 
       - name: Instalar dependências (simulador)
         working-directory: simulator

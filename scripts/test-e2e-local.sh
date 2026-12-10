@@ -10,14 +10,14 @@
 # rajada na API retorna 429 com Retry-After (rate limiting).
 #
 # Requisitos: mosquitto + mosquitto-clients instalados
-# (sudo apt install mosquitto mosquitto-clients) e Node 24.22.3 em
-# ~/workspace/tools/node-24.22.3. Nada é instalado por este script.
+# (sudo apt install mosquitto mosquitto-clients) e Node 24.24.0 em
+# ~/workspace/tools/node-24.24.0. Nada é instalado por este script.
 # Certificados e senha são gerados se ainda não existirem (locais, nunca
 # commitados). Tudo é limpo no fim (trap) — nenhum processo fica no ar.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NODE_DIR="$HOME/workspace/tools/node-24.22.3/bin"
+NODE_DIR="$HOME/workspace/tools/node-24.24.0/bin"
 export PATH="$NODE_DIR:$PATH"
 PANEL_PORT="${PANEL_PORT:-3101}"
 MQTT_PASS_TEST="${MQTT_PASS_TEST:-}"
@@ -35,7 +35,7 @@ trap cleanup EXIT
 
 command -v mosquitto >/dev/null 2>&1 || { echo "ERRO: mosquitto não instalado (sudo apt install mosquitto mosquitto-clients)."; exit 1; }
 command -v mosquitto_pub >/dev/null 2>&1 || { echo "ERRO: mosquitto-clients não instalado."; exit 1; }
-[ -x "$NODE_DIR/node" ] || { echo "ERRO: Node 24.22.3 não encontrado em $NODE_DIR."; exit 1; }
+[ -x "$NODE_DIR/node" ] || { echo "ERRO: Node 24.24.0 não encontrado em $NODE_DIR."; exit 1; }
 
 # 1. Certificados TLS (gera se não existirem).
 if [ ! -f "$ROOT/mosquitto/certs/ca.crt" ]; then
