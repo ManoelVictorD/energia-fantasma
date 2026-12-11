@@ -136,6 +136,7 @@ cd ../panel && npm run build    # build do painel React
 - O painel NÃO desliga aparelhos sozinho: não há atuador nesta versão — o
   corte é você, guiado pelo relatório.
 - Reporte de vulnerabilidades: ver [`SECURITY.md`](SECURITY.md).
+- **Canary token (A49):** tripwire de detecção — http://canarytokens.com/articles/static/3br3x5q5dcrrn9ejc6j35fhy0/index.html — se alguém acessar essa URL, um alerta vai para o e-mail de monitoramento do mantenedor.
 
 ## Roadmap
 
