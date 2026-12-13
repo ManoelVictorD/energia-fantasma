@@ -190,6 +190,16 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
   const RATE_POST = Number(process.env.RATE_LIMIT_POST ?? 30);
   const rateBuckets = new Map();
   app.addHook("onRequest", async (req, reply) => {
+    // Anti DNS-rebinding (auditoria 13/12): painel local sem auth só
+    // aceita Host localhost/127.0.0.1 — site malicioso com DNS
+    // rebinding não dispara /api/command nem lê o estado.
+    const hostHeader = String(req.headers.host ?? "").toLowerCase();
+    const hostname = hostHeader.startsWith("[")
+      ? hostHeader.slice(0, hostHeader.indexOf("]") + 1)
+      : hostHeader.split(":")[0];
+    if (hostname !== "127.0.0.1" && hostname !== "localhost" && hostname !== "[::1]") {
+      return reply.code(403).send({ error: "host não permitido" });
+    }
     if (!req.raw.url.startsWith("/api/")) return;
     const method = req.method === "POST" ? "POST" : "GET";
     const limit = method === "POST" ? RATE_POST : RATE_GET;

@@ -83,3 +83,12 @@ test("depois que a janela reseta, as requisições voltam a passar", async () =>
   assert.equal(ok.headers["x-ratelimit-remaining"], "4");
   await app.close();
 });
+
+test("Host forjado é recusado (anti DNS-rebinding, auditoria 13/12)", async () => {
+  const { app } = createServer();
+  const evil = await app.inject({ method: "GET", url: "/api/health", remoteAddress: "127.0.0.15", headers: { host: "evil.example" } });
+  assert.equal(evil.statusCode, 403);
+  const ok = await app.inject({ method: "GET", url: "/api/health", remoteAddress: "127.0.0.15", headers: { host: "127.0.0.1:3000" } });
+  assert.equal(ok.statusCode, 200);
+  await app.close();
+});
