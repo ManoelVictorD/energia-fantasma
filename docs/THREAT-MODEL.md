@@ -172,4 +172,4 @@ do Manoel, não tomada aqui.
 ## Divulgação
 Ver `SECURITY.md`.
 
-- **Canary token (A49):** PLANTADA 11/12 — URL: http://canarytokens.com/articles/static/3br3x5q5dcrrn9ejc6j35fhy0/index.html, alerta para victorduarterabelo@gmail.com (tipo URL, nunca credencial). Se ela for acessada, alguém está bisbilhotando o repositório.
+- **Canary token (A49):** PLANTADA 11/12 — URL: https://canarytokens.com/articles/static/3br3x5q5dcrrn9ejc6j35fhy0/index.html, alerta para victorduarterabelo@gmail.com (tipo URL, nunca credencial). Se ela for acessada, alguém está bisbilhotando o repositório.
