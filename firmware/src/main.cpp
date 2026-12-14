@@ -25,7 +25,7 @@
 #include <Arduino.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
-#include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 
 #include "energy.h"
 #include "sensors.h"
@@ -35,19 +35,23 @@
 // mas só conecta quando o arquivo real existe.
 #if __has_include("secrets.h")
 #include "secrets.h"
+#define ENERGIA_SECRETS_PRESENT 1
 #else
 #define WIFI_SSID ""
 #define WIFI_PASSWORD ""
 #define MQTT_BROKER "192.168.0.100"
-#define MQTT_PORT 1883
+#define MQTT_PORT 8883
 #define MQTT_USER ""
 #define MQTT_PASSWORD ""
 #endif
 
-// WiFiClientSecure SÓ depois do secrets.h: o flag MQTT_CA_CERT_PRESENT
-// é definido lá (o gerador emite a CA como constante, não macro).
-#ifdef MQTT_CA_CERT_PRESENT
-#include <WiFiClientSecure.h>
+// A62 (auditoria 14/12/2026) — falha fechada de verdade: secrets.h real
+// SEM a CA (ex.: copiado à mão do exemplo antigo) NÃO compila. O caminho
+// suportado é ./scripts/gerar-secrets-firmware.sh, que emite a CA e o
+// flag MQTT_CA_CERT_PRESENT. Sem secrets.h (build de CI) compila com
+// placeholders, mas mqttReconnect() recusa conectar (ver abaixo).
+#if defined(ENERGIA_SECRETS_PRESENT) && !defined(MQTT_CA_CERT_PRESENT)
+#error "secrets.h sem MQTT_CA_CERT_PRESENT: gere com ./scripts/gerar-secrets-firmware.sh (TLS com CA e obrigatorio; nao existe MQTT em texto claro)"
 #endif
 
 using namespace energiafantasma;
@@ -81,19 +85,12 @@ static constexpr const char* kMqttTopicEvents = "energia-fantasma/eventos";
 static constexpr const char* kMqttTopicCommand = "energia-fantasma/comando";
 
 // ---- MQTT (TLS obrigatório com CA real; falha fechada sem ela) ----
-// Com secrets.h gerado (MQTT_CA_CERT_PRESENT definido): o ESP32 usa
-// WiFiClientSecure, valida a cadeia do broker com a CA local e só fala
-// mqtts://8883. Sem secrets.h (ex.: build no CI, placeholders sem
-// credencial): usa o cliente sem TLS, mas o broker só escuta TLS —
-// então não conecta (falha fechada). NÃO existe fallback para texto
-// claro com credencial real.
-#ifdef MQTT_CA_CERT_PRESENT
+// Só existe cliente TLS neste firmware: WiFiClient (texto claro) nem é
+// incluído. Com a CA, valida a cadeia do broker e fala mqtts://8883.
+// Sem CA (build de CI sem secrets.h), mqttReconnect() recusa conectar —
+// nunca texto claro, nunca anônimo (A62, auditoria 14/12/2026).
 static WiFiClientSecure wifiClientSecure;
 static PubSubClient mqttClient(wifiClientSecure);
-#else
-static WiFiClient wifiClient;
-static PubSubClient mqttClient(wifiClient);
-#endif
 
 // Tarifa configurável por comando MQTT (R$/kWh). Padrão: estimativa ANEEL.
 static float gTariff = 0.85f;
@@ -208,21 +205,21 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 }
 
 static bool mqttReconnect() {
+#ifndef MQTT_CA_CERT_PRESENT
+  return false;  // sem CA não há conexão: nada de texto claro/anônimo
+#else
+  if (strlen(MQTT_USER) == 0 || strlen(MQTT_PASSWORD) == 0) return false;
   if (mqttClient.connected()) return true;
   const uint32_t now = millis();
   if (now - lastReconnectMs < 5000) return false;  // backoff: tenta a cada 5 s
   lastReconnectMs = now;
   const String clientId = "energia-fantasma-" + String((uint32_t)ESP.getEfuseMac(), HEX);
-  bool ok;
-  if (strlen(MQTT_USER) > 0) {
-    ok = mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD);
-  } else {
-    ok = mqttClient.connect(clientId.c_str());
-  }
+  const bool ok = mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD);
   if (ok) {
     mqttClient.subscribe(kMqttTopicCommand);
   }
   return ok;
+#endif
 }
 
 void setup() {

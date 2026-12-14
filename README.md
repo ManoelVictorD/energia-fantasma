@@ -146,3 +146,6 @@ cd ../panel && npm run build    # build do painel React
   confirmação — nunca automático por padrão).
 - Histórico mensal persistido (hoje o acumulado é por sessão) e exportação CSV.
 - Alerta no WhatsApp quando um vampiro novo aparece.
+
+
+Matriz de camadas de testes (baseline A65): [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md).
