@@ -11,7 +11,7 @@
 > **SEGURANÇA ELÉTRICA:** este projeto mede corrente na rede (127/220 V).
 > Tensão de rede MATA. Nunca monte o circuito com a rede ligada; use sensor
 > SCT-013 tipo "clip" e, em dúvida, chame um eletricista. Ver
-> [`docs/fiação.md`](docs/fiação.md).
+> [`docs/fiacao.md`](docs/fiacao.md).
 
 ![CI](https://github.com/ManoelVictorD/energia-fantasma/actions/workflows/ci.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -79,7 +79,7 @@ um valor diferente e a conta ainda soma ICMS, PIS/COFINS e bandeira tarifária.
 
 ## Com hardware (ESP32)
 
-1. Monte conforme [`docs/fiação.md`](docs/fiação.md) e
+1. Monte conforme [`docs/fiacao.md`](docs/fiacao.md) e
    [`docs/lista-materiais.md`](docs/lista-materiais.md) (~R$ 200 para 4
    tomadas; ~R$ 90 para 1 tomada).
 2. Crie o usuário/senha do broker: `./scripts/gerar-senha-mosquitto.sh`.
@@ -87,7 +87,7 @@ um valor diferente e a conta ainda soma ICMS, PIS/COFINS e bandeira tarifária.
    preencha Wi-Fi e broker (nunca commite o `secrets.h`).
 4. `cd firmware && pio run -e esp32dev -t upload` (ou `pio run` só para
    compilar). Calibre o SCT-013 com um alicate amperímetro — ver
-   [`docs/fiação.md`](docs/fiação.md).
+   [`docs/fiacao.md`](docs/fiacao.md).
 
 ## Arquitetura
 
