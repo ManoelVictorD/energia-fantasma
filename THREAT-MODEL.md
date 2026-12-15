@@ -70,3 +70,5 @@ superfície inexistente — probabilidade baixa nunca exclui ameaça.
 | 38 | Backup/ransomware/restore | N/A | superfície inexistente neste repo (backend/dados) — nunca por improbabilidade |
 | 39 | Log forjado/ausente | N/A | superfície inexistente neste repo (auth/backend) — nunca por improbabilidade |
 | 40 | Licença/acessibilidade/performance | aplicável | controles da baseline + evidência em CI (ver acima) |
+
+Nota 15/12/2026: `react` 19.3.1 × `react-dom` 19.0.0 desencontrados no painel — alinhamento exige regenerar lockfile com suíte; registrado como melhoria com dono Pôti e prazo 2026-12-21, sem trocar versão no escuro.

@@ -205,6 +205,10 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     const limit = method === "POST" ? RATE_POST : RATE_GET;
     const key = `${req.ip}:${method}`;
     const now = Date.now();
+    if (rateBuckets.size > 10000) {
+      for (const [k, b] of rateBuckets) if (now >= b.resetAt) rateBuckets.delete(k);
+      while (rateBuckets.size > 10000 && !rateBuckets.has(key)) rateBuckets.delete(rateBuckets.keys().next().value);
+    }
     let bucket = rateBuckets.get(key);
     if (!bucket || now >= bucket.resetAt) {
       bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
