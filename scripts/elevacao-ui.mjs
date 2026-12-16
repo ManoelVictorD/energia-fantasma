@@ -78,11 +78,11 @@ if (!executablePath) { console.error("ERRO: nenhum Chrome/Chromium encontrado.")
 const axeSource = readFileSync(join(raiz, cfg.toolsDir || ".", "node_modules", "axe-core", "axe.min.js"), "utf8");
 const browser = await chromium.launch({
   executablePath,
-  args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--hide-scrollbars", "--font-render-hinting=none", "--disable-lcd-text", "--force-device-scale-factor=1"],
 });
 let falhas = 0;
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce", bypassCSP: true });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, colorScheme: "light", reducedMotion: "reduce", bypassCSP: true });
   let bytes = 0;
   page.on("response", async (response) => { try { bytes += (await response.body()).length; } catch { /* corpo indisponível */ } });
   const t0 = Date.now();
@@ -91,7 +91,8 @@ try {
   await page.waitForTimeout(cfg.settleMs ?? 800);
   const loadMs = Date.now() - t0;
   // Determinismo visual: sem animação/transição; canvas (WebGL) mascarado.
-  await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}canvas{visibility:hidden!important}" });
+  await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}canvas{visibility:hidden!important}html{scrollbar-width:none!important}::-webkit-scrollbar{display:none!important}" });
+  await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(200);
 
   await page.evaluate(axeSource);
