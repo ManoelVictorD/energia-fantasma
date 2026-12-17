@@ -34,6 +34,13 @@ if (!existsSync(join(dir, entry))) {
 const tipos = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".csv": "text/csv", ".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm", ".txt": "text/plain" };
 const servidor = createServer((req, res) => {
   let caminho = decodeURIComponent((req.url || "/").split("?")[0]);
+  // Painel sem backend no QA: stub da API local (estado vazio conhecido),
+  // para o console ficar silencioso e o estado vazio ser o exercitado.
+  if (cfg.apiStub && caminho.startsWith("/api/")) {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(caminho === "/api/history" ? "[]" : "{}");
+    return;
+  }
   if (cfg.base && caminho.startsWith(cfg.base)) caminho = "/" + caminho.slice(cfg.base.length);
   if (caminho === "/") caminho = "/" + entry;
   const arquivo = normalize(join(dir, caminho));
