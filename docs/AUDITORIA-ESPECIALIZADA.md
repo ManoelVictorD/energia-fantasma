@@ -23,3 +23,14 @@ Nenhum defeito de código encontrado nesta passada. Painel capturado sem servido
 | AUD-09 cético independente | NÃO PASSA — aguardando cético independente | Outro agente re-audita do zero com a folha de contato |
 
 Testes: painel 7/7, simulador 34/34, UI elevação OK (sem mudança de código).
+
+## AUD-09 — cético independente (17/12/2026, segunda verificação)
+Independência: agente diferente de quem auditou/corrigiu AUD-01..08; fonte viva conferida antes da leitura deste documento (tarball do HEAD remoto `2768b52ede0ed3323bf546da2bfc0512a9c30f80`, captura própria nos 3 viewports quando há UI, suíte rodada, folha de contato desktop/mobile olhada procurando gêmeo/arquétipo repetido).
+Tentativas de refutação:
+- AUD-03 estado sem dados com ranking em R$: leitura de panel/src/App.tsx — ranking é estimativa por tarifa (rankVampires(tariff)) sob disclaimer 'Valores em R$ são ESTIMATIVAS' e selo 'Sem dados — ligue o simulador'; não se apresenta como telemetria
+- AUD-02/05 captura própria 3 viewports: overflowX=0, sem corte; 404 de /api/* só sem backend, com banner de reconexão, sem pageerror
+- AUD-04 test:ui-elevacao próprio: axe 0 graves, overflow 0, budget e regressão visual dentro do teto
+- AUD-01 folha de contato: caça ao standby amarelo elétrico/roxo próprio, sem gêmeo
+- AUD-06 suítes sequenciais: painel 7/7 e simulador 34/34 (falha inicial foi ENOSPC/timeout de ambiente sob paralelismo)
+Nenhuma refutação prosperou: cada PASSA/N/A de AUD-01..08 se sustenta na evidência própria do cético.
+| AUD-09 cético independente | PASSA | Tentativas de refutação registradas acima; folha de contato olhada; independência registrada |
