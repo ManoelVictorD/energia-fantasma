@@ -28,7 +28,8 @@
     "start": "node server/server.mjs",
     "test": "node --test server/rateLimit.test.mjs server/firmware-tls.test.mjs",
     "typecheck": "tsc --noEmit",
-    "test:ui-elevacao": "node ../scripts/elevacao-ui.mjs"
+    "test:ui-elevacao": "node ../scripts/elevacao-ui.mjs",
+    "test:visual-qa": "node ../scripts/visual-qa.mjs"
   },
   "type": "module",
   "version": "1.0.0"

@@ -193,3 +193,10 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
   .bar-row { grid-template-columns: 120px 1fr 76px; }
   .metrics dd { font-size: 20px; }
 }
+
+/* Estado carregando (A95): skeleton inicial sem layout shift, removido
+   pela inicialização; respeita prefers-reduced-motion. */
+.estado-carregando{display:flex;align-items:center;gap:.75rem;padding:1rem;font:inherit}
+.estado-carregando__skeleton{display:inline-block;width:7rem;height:1rem;border-radius:.35rem;background:currentColor;opacity:.18;animation:estado-carregando-pulso 1.2s ease-in-out infinite}
+@keyframes estado-carregando-pulso{50%{opacity:.38}}
+@media (prefers-reduced-motion:reduce){.estado-carregando__skeleton{animation:none}}

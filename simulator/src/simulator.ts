@@ -1,7 +1,7 @@
 /**
  * energia-fantasma — simulador (sensores virtuais).
  *
- * Roda TODO o pipeline sem hardware: tomadas virtuais → mesmas regras de
+ * Roda todo o pipeline sem hardware: tomadas virtuais → mesmas regras de
  * standby do firmware → mesmos tópicos MQTT, mesmos formatos. O painel não
  * sabe a diferença entre o simulador e o ESP32 real.
  *
