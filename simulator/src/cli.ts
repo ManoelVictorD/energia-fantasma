@@ -6,7 +6,7 @@
  *   npm run sim -- --scenario noite    # madrugada: só o consumo fantasma
  *   npm run sim -- --scenario ferias   # casa vazia: só a geladeira
  *   npm run sim -- --scenario sensor-fault
- *   MQTT_BROKER=mqtt://localhost:1883 MQTT_USER=energia MQTT_PASS=... npm run sim -- --scenario noite
+ *   MQTT_BROKER=mqtts://127.0.0.1:8883 MQTT_CA_FILE=../mosquitto/certs/ca.crt MQTT_USER=energia MQTT_PASS=... npm run sim -- --scenario noite
  *
  * Sem MQTT_BROKER, a telemetria sai no stdout (demonstração sem nada).
  * Com broker, publica em energia-fantasma/telemetria (retain) e escuta
@@ -60,7 +60,12 @@ if (broker) {
   // o simulador NÃO conecta (nunca conecta sem verificação) e segue
   // em modo seco (telemetria no stdout).
   let canConnect = true;
-  if (broker.startsWith("mqtts://")) {
+  if (!broker.startsWith("mqtts://")) {
+    // Padrão seguro (ESP-09): texto claro recusado — credencial e
+    // telemetria nunca viajam sem TLS (o broker só escuta 8883).
+    console.error("MQTT: broker em texto claro recusado — use mqtts://127.0.0.1:8883 com MQTT_CA_FILE (falha fechada)");
+    canConnect = false;
+  } else if (broker.startsWith("mqtts://")) {
     if (!mqttCaFile || !existsSync(mqttCaFile)) {
       console.error("MQTT: broker mqtts sem arquivo da CA (MQTT_CA_FILE) — sem conexão (falha fechada)");
       canConnect = false;
@@ -70,7 +75,7 @@ if (broker) {
   }
   if (canConnect) client = mqtt.connect(broker, options);
   if (!client) {
-    console.log("energia-fantasma: simulador em modo seco (broker mqtts sem CA verificável).");
+    console.log("energia-fantasma: simulador em modo seco (broker recusado: exige mqtts com CA verificável).");
   } else {
     client.on("connect", () => {
       console.log(`energia-fantasma: simulador conectado ao broker ${broker} (cenário ${scenario})`);
@@ -93,7 +98,7 @@ if (broker) {
 } else {
   console.log(
     `energia-fantasma: simulador em modo seco (sem broker; cenário ${scenario}). ` +
-      `Defina MQTT_BROKER=mqtt://localhost:1883 para publicar de verdade.`,
+      `Defina MQTT_BROKER=mqtts://127.0.0.1:8883 e MQTT_CA_FILE=../mosquitto/certs/ca.crt para publicar de verdade.`,
   );
 }
 

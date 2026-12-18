@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const main = readFileSync(join(raiz, "firmware", "src", "main.cpp"), "utf8");
 const exemplo = readFileSync(join(raiz, "firmware", "src", "secrets.h.example"), "utf8");
+const envExemplo = readFileSync(join(raiz, ".env.example"), "utf8");
+const cliSimulador = readFileSync(join(raiz, "simulator", "src", "cli.ts"), "utf8");
+const servidorPainel = readFileSync(join(raiz, "panel", "server", "server.mjs"), "utf8");
 
 test("firmware só tem cliente TLS (sem WiFiClient em texto claro)", () => {
   assert.ok(!main.includes("#include <WiFiClient.h>"));
@@ -23,4 +26,18 @@ test("padrão seguro: porta 8883 e falha fechada sem CA/credencial", () => {
   assert.ok(!exemplo.includes("1883"));
   assert.ok(exemplo.includes("8883"));
   assert.ok(main.includes("#error"));
+});
+
+test("exemplo .env alinhado ao broker só-TLS 8883 (ESP-09)", () => {
+  // O .env.example sugeria mqtt://127.0.0.1:1883 contra um broker que
+  // só escuta 8883 TLS: não conectava e induzia a reabrir texto claro.
+  assert.ok(envExemplo.includes("MQTT_BROKER=mqtts://127.0.0.1:8883"));
+  assert.ok(envExemplo.includes("MQTT_CA_FILE="));
+  assert.ok(!/^MQTT_BROKER=mqtt:\/\//m.test(envExemplo));
+  assert.ok(!cliSimulador.includes("mqtt://localhost:1883"));
+});
+
+test("painel e simulador recusam broker em texto claro (fail-closed)", () => {
+  assert.ok(servidorPainel.includes('!BROKER.startsWith("mqtts://")'));
+  assert.ok(cliSimulador.includes('!broker.startsWith("mqtts://")'));
 });

@@ -14,13 +14,13 @@
 |---|---|---|
 | Alguém na rede local publica telemetria falsa | Painel mostra consumo errado; relatório de economia mente | O painel é informativo (não atua); validação de faixa descarta leitura absurda; broker com auth + só localhost no compose |
 | Alguém publica comando falso no MQTT | Zera o acumulado ou muda o modo do simulador | Comandos por allowlist; `zerar_acumulado` só afeta acumulado (nunca desliga aparelho); broker com auth |
-| Broker exposto à internet | Telemetria da casa e comandos acessíveis de fora | `listener 1883 127.0.0.1` + compose em 127.0.0.1 + `allow_anonymous false`; documentado "nunca exponha" |
+| Broker exposto à internet | Telemetria da casa e comandos acessíveis de fora | `listener 8883 127.0.0.1` (só TLS, sem listener em claro) + compose em 127.0.0.1 + `allow_anonymous false`; painel/simulador recusam `mqtt://` (ESP-09); documentado "nunca exponha" |
 | Credencial MQTT/Wi-Fi vazada no repo | Acesso à rede local e ao broker | `secrets.h` e `.env` no `.gitignore`; só `.example` commitado; Gitleaks com histórico completo no CI; secret scanning + push protection |
 | Tarifa maliciosa/inválida via API | Custo em R$ mente (ex.: tarifa negativa → custo negativo) | Validação server-side (0,01–10 R$/kWh); entrada fora da faixa → 400, nunca calculada |
 | Telemetria malformada (JSON, tipo errado, potência absurda) | Crash do painel ou custo inflado | Validação de toda leitura antes de usar; dado ruim é descartado; acumulador ignora intervalo absurdo e valor fora da faixa; testes adversários |
 | Dependência comprometida (supply chain) | Código malicioso no build | Lockfiles versionados; Dependabot; Trivy fs no CI; Actions fixadas por SHA + actions.lock; Semgrep SAST com SARIF |
 | Sensor com leitura errada (burden errado, ruído) | Falso standby ou consumo inventado | Banda de standby + sustentação de 10 min; fail-safe: fora da faixa → evento de falha; calibração documentada |
-| Interceptação do tráfego local | Leitura da rotina da casa | Rede local do usuário (o projeto não cria exposição nova); sem dado pessoal no payload; roadmap: TLS no broker |
+| Interceptação do tráfego local | Leitura da rotina da casa | TLS 8883 com CA local no broker, painel, simulador e firmware (fail-closed sem CA; texto claro recusado); sem dado pessoal no payload |
 | Falta de energia / MQTT fora do ar | Perda de telemetria | Firmware acumula localmente; painel serve o último estado e avisa; degradação graciosa, nunca crash |
 
 ## O que NÃO é ameaça deste projeto

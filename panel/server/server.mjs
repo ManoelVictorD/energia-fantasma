@@ -483,7 +483,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       // Sem o arquivo da CA, o painel NÃO conecta (nunca conecta sem
       // verificação) e segue em modo demonstração.
       let canConnect = true;
-      if (BROKER.startsWith("mqtts://")) {
+      if (!BROKER.startsWith("mqtts://")) {
+        // Padrão seguro (ESP-09): texto claro recusado — credencial e
+        // telemetria nunca viajam sem TLS (o broker só escuta 8883).
+        console.error("MQTT: broker em texto claro recusado — use mqtts://127.0.0.1:8883 com MQTT_CA_FILE (falha fechada)");
+        canConnect = false;
+      } else if (BROKER.startsWith("mqtts://")) {
         if (!MQTT_CA_FILE || !existsSync(MQTT_CA_FILE)) {
           console.error("MQTT: broker mqtts sem arquivo da CA (MQTT_CA_FILE) — sem conexão (falha fechada)");
           canConnect = false;

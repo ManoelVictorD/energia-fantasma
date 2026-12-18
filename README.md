@@ -127,7 +127,9 @@ cd ../panel && npm run build    # build do painel React
 
 ## Segurança
 
-- MQTT com usuário/senha (nunca broker aberto sem auth); broker só em
+- MQTT no padrão seguro (ESP-09): TLS 8883 com CA local + usuário/senha
+  (nunca broker aberto sem auth, sem listener em texto claro; painel e
+  simulador recusam `mqtt://` e falham fechados sem CA); broker só em
   localhost no compose — nunca exponha à internet.
 - Sem segredo no código: Wi-Fi e MQTT via `secrets.h`/`.env` (`.gitignore`).
 - Toda entrada validada (tarifa 0,01–10 R$/kWh, comandos por allowlist,
@@ -141,7 +143,6 @@ cd ../panel && npm run build    # build do painel React
 ## Roadmap
 
 - Suporte a PZEM-004T (tensão + corrente + fator de potência por tomada).
-- TLS no broker MQTT local (com guia de certificados).
 - Relé de corte opt-in por tomada (desligar o standby pelo painel, com
   confirmação — nunca automático por padrão).
 - Histórico mensal persistido (hoje o acumulado é por sessão) e exportação CSV.
