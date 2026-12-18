@@ -5,5 +5,10 @@
   "version": "1.0.0",
   "engines": {
     "node": ">=24.24.0"
+  },
+  "scripts": {
+    "teclado-check": "node scripts/teclado-check.mjs",
+    "format-check": "node scripts/format-check.mjs",
+    "lint": "node scripts/lint-real.mjs"
   }
 }

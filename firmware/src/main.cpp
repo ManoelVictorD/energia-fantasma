@@ -26,6 +26,7 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_task_wdt.h>
 
 #include "energy.h"
 #include "sensors.h"
@@ -83,6 +84,7 @@ static constexpr size_t kNumOutlets = sizeof(kOutlets) / sizeof(kOutlets[0]);
 static constexpr const char* kMqttTopicTelemetry = "energia-fantasma/telemetria";
 static constexpr const char* kMqttTopicEvents = "energia-fantasma/eventos";
 static constexpr const char* kMqttTopicCommand = "energia-fantasma/comando";
+static constexpr const char* kMqttTopicStatus = "energia-fantasma/status";  // LWT + heartbeat (ESP-09)
 
 // ---- MQTT (TLS obrigatório com CA real; falha fechada sem ela) ----
 // Só existe cliente TLS neste firmware: WiFiClient (texto claro) nem é
@@ -97,6 +99,8 @@ static float gTariff = 0.85f;
 static constexpr uint32_t kTelemetryIntervalMs = 5000;
 static uint32_t lastTelemetryMs = 0;
 static uint32_t lastReconnectMs = 0;
+static uint32_t lastHeartbeatMs = 0;
+static constexpr uint32_t kHeartbeatIntervalMs = 30000;
 
 static void publishEvent(const char* tipo, const String& detalhe) {
   if (!mqttClient.connected()) return;
@@ -214,9 +218,11 @@ static bool mqttReconnect() {
   if (now - lastReconnectMs < 5000) return false;  // backoff: tenta a cada 5 s
   lastReconnectMs = now;
   const String clientId = "energia-fantasma-" + String((uint32_t)ESP.getEfuseMac(), HEX);
-  const bool ok = mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD);
+  const bool ok = mqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD,
+                                     kMqttTopicStatus, 1, true, "{\"estado\":\"offline\"}");  // LWT retido
   if (ok) {
     mqttClient.subscribe(kMqttTopicCommand);
+    mqttClient.publish(kMqttTopicStatus, "{\"estado\":\"online\"}", true);
   }
   return ok;
 #endif
@@ -224,6 +230,14 @@ static bool mqttReconnect() {
 
 void setup() {
   Serial.begin(115200);
+  // Watchdog (ESP-09): trava de loop vira reinício, nunca aparelho mudo.
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  esp_task_wdt_config_t wdtCfg = {.timeout_ms = 30000, .idle_core_mask = 0, .trigger_panic = true};
+  esp_task_wdt_init(&wdtCfg);
+#else
+  esp_task_wdt_init(30, true);
+#endif
+  esp_task_wdt_add(nullptr);
   pinMode(2, OUTPUT);       // LED de status
   pinMode(0, INPUT_PULLUP); // botão "zerar acumulado"
   analogReadResolution(12);
@@ -241,6 +255,16 @@ void setup() {
 }
 
 void loop() {
+  esp_task_wdt_reset();
+  // Heartbeat (ESP-09/20): status retido a cada 30 s; o LWT marca offline
+  // se o aparelho sumir sem despedida.
+  if (mqttClient.connected() && millis() - lastHeartbeatMs >= kHeartbeatIntervalMs) {
+    lastHeartbeatMs = millis();
+    char hb[96];
+    snprintf(hb, sizeof(hb), "{\"estado\":\"online\",\"uptimeMs\":%lu}",
+             static_cast<unsigned long>(millis()));
+    mqttClient.publish(kMqttTopicStatus, hb, true);
+  }
   // Wi-Fi/MQTT: tenta reconectar com backoff; sem rede, continua medindo.
   if (WiFi.status() == WL_CONNECTED) {
     mqttReconnect();

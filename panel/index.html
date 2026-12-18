@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,7 +13,19 @@
     />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <title>energia-fantasma — Painel</title>
-  </head>
+  <style data-elevacao-a11y>
+:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.skip-link{position:absolute;left:-9999px;top:0;padding:.6rem 1rem;background:#111827;color:#fff;z-index:9999}
+.skip-link:focus{left:0}
+:root{color-scheme:light dark}
+body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+<meta property="og:title" content="energia-fantasma">
+<meta property="og:description" content="energia-fantasma — monitor de consumo por tomada: caçe o standby e veja a economia em R$ (ESP32, MQTT, painel e simulador sem hardware).">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+</head>
   <body>
     <div id="root"><div data-estado="carregando" class="estado-carregando" role="status" aria-live="polite"><span class="estado-carregando__skeleton" aria-hidden="true"></span>Carregando…</div></div>
     <script type="module" src="/src/main.tsx"></script>

@@ -11,6 +11,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # Permissões mínimas no nível do workflow: as escritas vivem nos jobs
 # que precisam delas (zizmor: excessive-permissions quando ficam no topo).
@@ -44,7 +47,7 @@ jobs:
 
       - name: Instalar dependências (simulador)
         working-directory: simulator
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Checar tipos (simulador)
         working-directory: simulator
@@ -56,7 +59,7 @@ jobs:
 
       - name: Instalar dependências (painel)
         working-directory: panel
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Checar tipos (painel)
         working-directory: panel
@@ -235,7 +238,7 @@ jobs:
 
       - name: Instalar dependências (simulador)
         working-directory: simulator
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Gerar SBOM do simulador (CycloneDX)
         working-directory: simulator
@@ -243,7 +246,7 @@ jobs:
 
       - name: Instalar dependências (painel)
         working-directory: panel
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Gerar SBOM do painel (CycloneDX)
         working-directory: panel
@@ -311,7 +314,7 @@ jobs:
           node-version: 24.24.0
           cache: npm
           cache-dependency-path: panel/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         working-directory: panel
       - name: Confirmar Chrome pré-instalado no runner
         run: |
@@ -343,7 +346,7 @@ jobs:
           cache: npm
           cache-dependency-path: panel/package-lock.json
       - name: Instalar dependências
-        run: npm ci --prefix panel
+        run: npm ci --ignore-scripts --prefix panel
       - name: Confirmar Chrome pré-instalado no runner
         run: |
           command -v google-chrome || command -v chromium || command -v chromium-browser || { echo "Chrome/Chromium não encontrado no runner"; exit 1; }

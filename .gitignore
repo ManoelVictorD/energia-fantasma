@@ -16,3 +16,11 @@ panel/auth/
 # Sistema
 .DS_Store
 *.log
+
+# higiene elevação ESP-17
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

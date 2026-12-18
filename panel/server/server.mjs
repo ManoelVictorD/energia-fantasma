@@ -170,7 +170,8 @@ export function buildReport(tariff) {
 
 export function createServer({ mqttClient = null, clock = () => new Date() } = {}) {
   const app = Fastify({
-    logger: false,
+    logger: process.env.LOG_JSON === '1' ? { redact: ['req.headers.authorization', 'req.headers["x-api-key"]'] } : false, // ESP-20 log JSON opt-in sem PII/segredo
+    genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(h) ? h : Math.random().toString(36).slice(2, 10); },
     bodyLimit: BODY_LIMIT,
     connectionTimeout: 30_000,
     trustProxy: false,
@@ -189,6 +190,33 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
   const RATE_GET = Number(process.env.RATE_LIMIT_GET ?? 120);
   const RATE_POST = Number(process.env.RATE_LIMIT_POST ?? 30);
   const rateBuckets = new Map();
+
+  // Observabilidade (ESP-05/20): request-id em toda resposta + métricas RED básicas.
+  const metricas = { requisicoes: 0, erros5xx: 0 };
+  app.addHook('onRequest', async (request, reply) => {
+    metricas.requisicoes += 1;
+    void reply.header('x-request-id', request.id);
+  });
+  app.addHook('onResponse', async (_request, reply) => {
+    if (reply.statusCode >= 500) metricas.erros5xx += 1;
+  });
+
+  // Compressão gzip (ESP-05/15) sem dependência nova: só corpo textual
+  // >1 KB, quando o cliente aceita e ainda não há content-encoding.
+  app.addHook('onSend', async (request, reply, payload) => {
+    const aceita = String(request.headers['accept-encoding'] ?? '').includes('gzip');
+    const tipo = String(reply.getHeader('content-type') ?? '');
+    if (aceita && typeof payload === 'string' && payload.length > 1024 &&
+        /(json|text|javascript|css)/.test(tipo) && !reply.getHeader('content-encoding')) {
+      const { gzipSync } = await import('node:zlib');
+      void reply.header('content-encoding', 'gzip');
+      void reply.header('vary', 'Accept-Encoding');
+      reply.removeHeader('content-length');
+      return gzipSync(payload);
+    }
+    return payload;
+  });
+
   app.addHook("onRequest", async (req, reply) => {
     // Anti DNS-rebinding (auditoria 13/12): painel local sem auth só
     // aceita Host localhost/127.0.0.1 — site malicioso com DNS
@@ -385,6 +413,7 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     });
   }
 
+  app.get('/api/metrics', async () => ({ ...metricas, uptime_s: Math.round(process.uptime()) }));
   app.get("/api/health", async () => ({
     ok: true,
     broker: BROKER || "não configurado (modo demonstração)",
