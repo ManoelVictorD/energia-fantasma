@@ -6,6 +6,7 @@ Todas as mudanças relevantes deste projeto são registradas aqui
 ## [Não publicado]
 
 ### Segurança
+- Acessibilidade (20/12/2026): skip link real no HTML servido, com âncora para o conteúdo principal focável; a verificação de teclado agora exige a âncora e o alvo, não só a classe no CSS.
 
 - **Exemplo alinhado ao padrão seguro (ESP-09, 2026-12-18):** o
   `.env.example` sugeria `mqtt://127.0.0.1:1883` enquanto o broker só

@@ -282,7 +282,7 @@ export default function App() {
         </p>
       )}
 
-      <main className="grid">
+      <main id="conteudo" tabIndex={-1} className="grid">
         <section className="card" aria-label="Consumo agora">
           <h2>Consumo agora</h2>
           {hasData ? (
