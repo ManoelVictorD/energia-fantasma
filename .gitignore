@@ -24,3 +24,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.esp09-verificador-estado.json
+*.ota
+secure_boot_signing_key.pem
