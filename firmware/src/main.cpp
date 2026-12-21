@@ -23,6 +23,8 @@
 //   SCT-013 (tomada 3) -> GPIO 32 | SCT-013 (tomada 4) -> GPIO 33
 //   LED de status -> GPIO 2 | Botão "zerar acumulado" -> GPIO 0
 #include <Arduino.h>
+#include <Preferences.h>
+#include "esp09_guard.h"
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -228,7 +230,39 @@ static bool mqttReconnect() {
 #endif
 }
 
+// ESP-09 (2026-12-21): sequencia monotonica de versao persistida em
+// NVS (anti-rollback). Downgrade detectado na partida fica registrado
+// e sinalizado; a recusa na instalacao exige OTA assinado A/B e
+// secure boot em hardware, aberto nomeado em docs/ESPECIALISTAS.md.
+// O alerta local nunca e desligado por isto: aparelho de seguranca
+// mudo e pior que aparelho em versao antiga sinalizada.
+static constexpr uint32_t kFirmwareSeqEsp09 = 1;
+static bool g_downgrade_detectado_esp09 = false;
+static uint8_t g_medicao_esp09[32] = {};
+static void VerificarAntiRollbackEsp09() {
+  Preferences prefs_esp09;
+  prefs_esp09.begin("esp09", false);
+  const uint32_t persistida = prefs_esp09.getUInt("fw_seq", 0);
+  if (energiafantasma::DecidirVersao(kFirmwareSeqEsp09, persistida) ==
+      energiafantasma::DecisaoVersao::kDowngradeRecusado) {
+    g_downgrade_detectado_esp09 = true;
+    Serial.println("ESP-09: downgrade recusado, sequencia persistida maior");
+  } else if (kFirmwareSeqEsp09 > persistida) {
+    prefs_esp09.putUInt("fw_seq", energiafantasma::SequenciaPersistidaApos(
+                                     kFirmwareSeqEsp09, persistida));
+  }
+  prefs_esp09.end();
+  Serial.printf("ESP-09: sequencia %u, downgrade detectado: %s\n",
+                static_cast<unsigned>(kFirmwareSeqEsp09),
+                g_downgrade_detectado_esp09 ? "sim" : "nao");
+  energiafantasma::MedirFirmware("energia-fantasma", kFirmwareSeqEsp09, "producao",
+                        g_medicao_esp09);
+  Serial.printf("ESP-09: medicao %02x%02x%02x%02x\n", g_medicao_esp09[0],
+                g_medicao_esp09[1], g_medicao_esp09[2], g_medicao_esp09[3]);
+}
+
 void setup() {
+  VerificarAntiRollbackEsp09();
   Serial.begin(115200);
   // Watchdog (ESP-09): trava de loop vira reinício, nunca aparelho mudo.
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
