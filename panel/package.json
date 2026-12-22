@@ -8,7 +8,7 @@
   },
   "description": "Painel web do energia-fantasma: consumo por tomada, custo em R$ e relatório de economia (Fastify + React).",
   "devDependencies": {
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.0.2",
     "@vitejs/plugin-react": "4.3.4",
     "axe-core": "4.14.1",
