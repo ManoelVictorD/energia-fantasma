@@ -200,3 +200,35 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
 .estado-carregando__skeleton{display:inline-block;width:7rem;height:1rem;border-radius:.35rem;background:currentColor;opacity:.18;animation:estado-carregando-pulso 1.2s ease-in-out infinite}
 @keyframes estado-carregando-pulso{50%{opacity:.38}}
 @media (prefers-reduced-motion:reduce){.estado-carregando__skeleton{animation:none}}
+
+/* Cores forcadas (ESP-16): modo simulado, estado da tomada e aviso
+   nao dependem so da cor do ponto ou da barra; entram borda, peso
+   e o rotulo que o painel ja exibe. */
+@media (forced-colors: active) {
+  body { background: Canvas; color: CanvasText; }
+  a { color: LinkText; }
+  button, button.ghost { background: ButtonFace; color: ButtonText;
+    border: 1px solid ButtonText; box-shadow: none; }
+  button:disabled { color: GrayText; border-color: GrayText; }
+  .field input { background: Field; color: FieldText;
+    border: 1px solid ButtonText; }
+  .toggle input { accent-color: Highlight; }
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  .skip-link { background: Canvas; color: LinkText;
+    border: 1px solid CanvasText; }
+  .card, .outlet, .scenario, .mode-box { background: Canvas;
+    color: CanvasText; border: 1px solid CanvasText; box-shadow: none; }
+  .mode-badge, .state-badge { border: 1px solid CanvasText; }
+  .mode-badge[data-mode="sim"] { border: 2px dashed CanvasText;
+    font-weight: bold; }
+  .dot, .state-badge .dot { background: CanvasText;
+    border: 1px solid CanvasText; }
+  .bar-track { background: Canvas; border: 1px solid CanvasText; }
+  .bar-fill { background: Highlight; }
+  .metrics dd.vampire, .warn { font-weight: bold;
+    text-decoration: underline; }
+  .error { border: 2px solid Highlight; font-weight: bold; }
+  .ranking li { border-bottom: 1px solid CanvasText; }
+  th, td { border: 1px solid CanvasText; }
+  ::selection { background: Highlight; color: HighlightText; }
+}
