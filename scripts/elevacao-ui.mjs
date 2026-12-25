@@ -128,6 +128,8 @@ try {
   if (loadMs > cfg.budgetMs) { console.error("PERF BUDGET load estourado"); falhas += 1; }
 
   const shot = await page.screenshot({ type: "png", animations: "disabled" });
+  mkdirSync(join(raiz, "qa-visual-actual"), { recursive: true });
+  writeFileSync(join(raiz, "qa-visual-actual", "elevacao.png"), shot);
   if (args.includes("--update-baseline")) {
     mkdirSync(dirname(baselinePath), { recursive: true });
     writeFileSync(baselinePath, shot);
