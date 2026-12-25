@@ -183,7 +183,7 @@ export default function App() {
       setTariffMsg(`Tarifa salva: ${formatBRL(data.tarifa)}/kWh`);
       refresh();
     } catch {
-      setTariffError("Sem conexão com o servidor — a tarifa não foi salva.");
+      setTariffError("Sem conexão com o servidor, a tarifa não foi salva.");
     }
   }
 
@@ -240,7 +240,7 @@ export default function App() {
       <div className="disclaimer" role="alert">
         <strong>⚡ Valores em R$ são ESTIMATIVAS</strong> com base na tarifa configurada (
         {formatBRL(tariff)}/kWh). Confira a tarifa com impostos na sua conta de luz e ajuste no
-        painel — cada distribuidora cobra um valor diferente. O consumo fantasma típico fica
+        painel, cada distribuidora cobra um valor diferente. O consumo fantasma típico fica
         entre 5% e 10% da conta; ver é o primeiro passo para cortar.
       </div>
 
@@ -254,7 +254,7 @@ export default function App() {
         <div className="mode-box">
           <span className="mode-badge" data-mode={simMode ? "sim" : "live"}>
             <span className="dot" />
-            {simMode ? "Modo simulador — dados sintéticos" : hasData ? "Ao vivo — via MQTT" : "Sem dados — ligue o simulador"}
+            {simMode ? "Modo simulador: dados sintéticos" : hasData ? "Ao vivo: via MQTT" : "Sem dados: ligue o simulador"}
           </span>
           <label className="toggle">
             <input
@@ -277,7 +277,7 @@ export default function App() {
 
       {brokerDown && !simMode && (
         <p className="warn" role="status">
-          Servidor sem conexão — mostrando o último estado conhecido. O painel volta sozinho
+          Servidor sem conexão, mostrando o último estado conhecido. O painel volta sozinho
           quando o servidor responder.
         </p>
       )}
@@ -320,14 +320,14 @@ export default function App() {
             </p>
           )}
           <p className="fineprint">
-            Fonte da tarifa padrão: ANEEL — tarifa residencial média estimada ~R$ 0,85/kWh sem
-            impostos (dez/2026). A sua conta soma ICMS, PIS/COFINS e bandeira — ajuste a tarifa
+            Fonte da tarifa padrão: ANEEL, tarifa residencial média estimada ~R$ 0,85/kWh sem
+            impostos (dez/2026). A sua conta soma ICMS, PIS/COFINS e bandeira, ajuste a tarifa
             com o valor da sua conta.
           </p>
         </section>
 
         <section className="card" aria-label="Gráfico de consumo">
-          <h2>Potência total — últimas leituras</h2>
+          <h2>Potência total: últimas leituras</h2>
           <AreaChart points={chartPoints} color="#FDE047" />
           <h3>Standby por tomada (R$/mês)</h3>
           {vampires.map((v) => (
@@ -355,14 +355,14 @@ export default function App() {
                         <b>{t.potenciaW.toFixed(1)} W</b> agora
                       </span>
                       <span>
-                        <b>{acc ? formatBRL(acc.custoTotal) : "—"}</b> acumulado (sessão)
+                        <b>{acc ? formatBRL(acc.custoTotal) : "-"}</b> acumulado (sessão)
                       </span>
                       <span>
-                        <b>{acc ? formatBRL(acc.custoStandby) : "—"}</b> em standby (sessão)
+                        <b>{acc ? formatBRL(acc.custoStandby) : "-"}</b> em standby (sessão)
                       </span>
                     </div>
                     {t.tomadaId === "geladeira" && (
-                      <p className="fineprint">Sempre ligada por necessidade — não é um vampiro.</p>
+                      <p className="fineprint">Sempre ligada por necessidade, não é um vampiro.</p>
                     )}
                   </li>
                 );
@@ -374,7 +374,7 @@ export default function App() {
         </section>
 
         <section className="card" aria-label="Vampiros de energia">
-          <h2>Vampiros de energia — ranking</h2>
+          <h2>Vampiros de energia: ranking</h2>
           <p className="fineprint">Quem mais suga energia em standby, por mês, na tarifa atual.</p>
           <ol className="ranking">
             {vampires.map((v, i) => (
@@ -388,17 +388,17 @@ export default function App() {
             ))}
           </ol>
           <p className="fineprint">
-            Total do fantasma: {formatKwh(report.totalReaisMes / tariff)} por mês —{" "}
+            Total do fantasma: {formatKwh(report.totalReaisMes / tariff)} por mês, {" "}
             <strong>{formatBRL(report.totalReaisMes)}/mês</strong> ({formatBRL(report.totalReaisAno)}
             /ano).
           </p>
         </section>
 
         <section className="card wide" aria-label="Relatório de economia">
-          <h2>Relatório de economia — quanto você economiza desligando</h2>
+          <h2>Relatório de economia: quanto você economiza desligando</h2>
           <p className="fineprint">
             Estimativas com base na tarifa configurada ({formatBRL(tariff)}/kWh). O cenário{" "}
-            <strong>régua com interruptor</strong> elimina 100% do standby — é o maior ganho com o
+            <strong>régua com interruptor</strong> elimina 100% do standby, é o maior ganho com o
             menor esforço.
           </p>
           <div className="scenarios">
@@ -435,7 +435,7 @@ export default function App() {
           {tariffError && <p className="error" role="alert">{tariffError}</p>}
           {tariffMsg && <p className="msg" role="status">{tariffMsg}</p>}
           <p className="fineprint">
-            Aceita de R$ 0,01 a R$ 10,00 por kWh. Valores fora da faixa são recusados — o painel
+            Aceita de R$ 0,01 a R$ 10,00 por kWh. Valores fora da faixa são recusados, o painel
             nunca calcula com tarifa inválida.
           </p>
           <h3>Cenário do simulador</h3>
@@ -484,7 +484,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        energia-fantasma v1 • ESP32 + MQTT + simulador • Valores em R$ são estimativas — confira a
+        energia-fantasma v1 • ESP32 + MQTT + simulador • Valores em R$ são estimativas, confira a
         tarifa na sua conta de luz.
       </footer>
     </div>

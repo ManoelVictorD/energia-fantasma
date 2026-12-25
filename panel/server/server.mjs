@@ -109,16 +109,16 @@ export function validateReading(input) {
     return { ok: false, error: "potenciaW deve ser um número" };
   }
   if (input.potenciaW < 0 || input.potenciaW > OUTLET_MAX_W) {
-    return { ok: false, error: `potenciaW fora da faixa (0–${OUTLET_MAX_W} W)` };
+    return { ok: false, error: `potenciaW fora da faixa (0 a ${OUTLET_MAX_W} W)` };
   }
   if (input.tensaoV !== undefined) {
     if (typeof input.tensaoV !== "number" || !Number.isFinite(input.tensaoV) || input.tensaoV < 0 || input.tensaoV > 300) {
-      return { ok: false, error: "tensaoV fora da faixa (0–300 V)" };
+      return { ok: false, error: "tensaoV fora da faixa (0 a 300 V)" };
     }
   }
   if (input.correnteA !== undefined) {
     if (typeof input.correnteA !== "number" || !Number.isFinite(input.correnteA) || input.correnteA < 0 || input.correnteA > 50) {
-      return { ok: false, error: "correnteA fora da faixa (0–50 A)" };
+      return { ok: false, error: "correnteA fora da faixa (0 a 50 A)" };
     }
   }
   if (typeof input.ts !== "string" || Number.isNaN(Date.parse(input.ts))) {
@@ -132,10 +132,10 @@ export function buildReport(tariff) {
   // do simulador). Quando houver histórico medido, o painel usa o medido;
   // sem histórico, usa a referência — sempre marcado como estimativa.
   const defs = [
-    { id: "noite", nome: "Desligar à noite", descricao: "Desligue os aparelhos da tomada (ou da régua) ao dormir — 8 h por dia sem standby.", horasPorDia: 8 },
+    { id: "noite", nome: "Desligar à noite", descricao: "Desligue os aparelhos da tomada (ou da régua) ao dormir, 8 h por dia sem standby.", horasPorDia: 8 },
     { id: "regua", nome: "Régua com interruptor", descricao: "Uma régua com interruptor corta 100% do standby de tudo que está nela, com um clique.", horasPorDia: 24 },
     { id: "fim-de-semana", nome: "Desligar no fim de semana", descricao: "Desligue tudo quando sair no fim de semana (2 dias por semana).", horasPorDia: (2 / 7) * 24 },
-    { id: "ausencia", nome: "Desligar ao sair de casa", descricao: "Desligue ao sair para o trabalho — 12 h por dia sem standby.", horasPorDia: 12 },
+    { id: "ausencia", nome: "Desligar ao sair de casa", descricao: "Desligue ao sair para o trabalho, 12 h por dia sem standby.", horasPorDia: 12 },
   ];
   let standbyWattsAvg = 0;
   let totalKwhMes = 0;
@@ -250,7 +250,7 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     reply.header("X-RateLimit-Reset", String(resetSec));
     if (bucket.count > limit) {
       reply.header("Retry-After", String(resetSec));
-      return reply.code(429).send({ error: "muitas requisições — tente novamente em instantes" });
+      return reply.code(429).send({ error: "muitas requisições, tente novamente em instantes" });
     }
   });
 
@@ -270,7 +270,7 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
   app.setErrorHandler((error, _req, reply) => {
     const status = error.statusCode && error.statusCode < 500 ? error.statusCode : 500;
     if (status >= 500) {
-      reply.code(500).send({ error: "erro interno — tente novamente" });
+      reply.code(500).send({ error: "erro interno, tente novamente" });
     } else {
       reply.code(status).send({ error: error.message ?? "requisição inválida" });
     }
@@ -489,7 +489,7 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     });
   } else {
     app.get("/", async () => ({
-      aviso: "painel React ainda não compilado — rode `npm run build` em panel/",
+      aviso: "painel React ainda não compilado, rode `npm run build` em panel/",
       api: ["/api/health", "/api/state", "/api/events", "/api/history", "/api/relatorio", "/api/tarifa"],
     }));
   }
@@ -515,11 +515,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (!BROKER.startsWith("mqtts://")) {
         // Padrão seguro (ESP-09): texto claro recusado — credencial e
         // telemetria nunca viajam sem TLS (o broker só escuta 8883).
-        console.error("MQTT: broker em texto claro recusado — use mqtts://127.0.0.1:8883 com MQTT_CA_FILE (falha fechada)");
+        console.error("MQTT: broker em texto claro recusado, use mqtts://127.0.0.1:8883 com MQTT_CA_FILE (falha fechada)");
         canConnect = false;
       } else if (BROKER.startsWith("mqtts://")) {
         if (!MQTT_CA_FILE || !existsSync(MQTT_CA_FILE)) {
-          console.error("MQTT: broker mqtts sem arquivo da CA (MQTT_CA_FILE) — sem conexão (falha fechada)");
+          console.error("MQTT: broker mqtts sem arquivo da CA (MQTT_CA_FILE), sem conexão (falha fechada)");
           canConnect = false;
         } else {
           options.ca = readFileSync(MQTT_CA_FILE);
@@ -545,9 +545,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         mqttClient.subscribe("energia-fantasma/eventos");
       }
     } else {
-      console.warn("energia-fantasma: pacote mqtt não instalado no painel — modo demonstração");
+      console.warn("energia-fantasma: pacote mqtt não instalado no painel, modo demonstração");
     }
   }
   await app.listen({ port: PORT, host: HOST });
-  console.log(`energia-fantasma: painel ouvindo em ${HOST}:${PORT}${BROKER ? "" : " (sem broker — modo demonstração)"}`);
+  console.log(`energia-fantasma: painel ouvindo em ${HOST}:${PORT}${BROKER ? "" : " (sem broker, modo demonstração)"}`);
 }

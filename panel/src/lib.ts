@@ -110,10 +110,10 @@ export function savingsScenarios(tariff: number): { cenarios: SavingsScenario[];
   const standbyWattsAvg = vampires.reduce((a, p) => a + (p.standbyW * p.standbyHoursPerDay) / 24, 0);
   const totalKwhMes = vampires.reduce((a, p) => a + kwh(p.standbyW, p.standbyHoursPerDay) * 30, 0);
   const defs = [
-    { id: "noite", nome: "Desligar à noite", descricao: "Desligue da tomada (ou da régua) ao dormir — 8 h por dia sem standby.", horas: 8 },
+    { id: "noite", nome: "Desligar à noite", descricao: "Desligue da tomada (ou da régua) ao dormir, 8 h por dia sem standby.", horas: 8 },
     { id: "regua", nome: "Régua com interruptor", descricao: "Uma régua com interruptor corta 100% do standby com um clique.", horas: 24 },
     { id: "fim-de-semana", nome: "Desligar no fim de semana", descricao: "Desligue tudo quando sair no fim de semana (2 dias por semana).", horas: (2 / 7) * 24 },
-    { id: "ausencia", nome: "Desligar ao sair de casa", descricao: "Desligue ao sair para o trabalho — 12 h por dia sem standby.", horas: 12 },
+    { id: "ausencia", nome: "Desligar ao sair de casa", descricao: "Desligue ao sair para o trabalho, 12 h por dia sem standby.", horas: 12 },
   ];
   const cenarios = defs.map((d) => {
     const kwhMes = kwh(standbyWattsAvg, d.horas) * 30;
