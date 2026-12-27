@@ -162,3 +162,41 @@ comando em `docs/PROVISIONAMENTO-ESP09.md` e
 `tools/provisionar_hardware.sh`, que recusa sem hardware. Veredito
 ESP-09: PASSA no provado em software/CI; o físico está nomeado com
 prova, não como pendência de software.
+
+## Passada ESP-08 a ESP-14 de 2026-12-27 (baseline A183)
+
+Base conferida: 82e3d36. Tomada medida por SCT-013, ESP32 publicando
+em MQTT com TLS, painel local e simulador que fala os mesmos tópicos.
+
+- ESP-08 desktop: N/A. O painel é web local e o aparelho é firmware;
+  não há Electron nem binário desktop entregue, e docs/DESKTOP.md é
+  molde, não superfície.
+- ESP-09 telemetria examinada em busca de anomalia (ETSI EN 303 645,
+  5.10-1): PASSA. Inventário do que o aparelho coleta, exame de
+  desvio e mitigação em panel/server/telemetriaAnomalia.mjs, ligado
+  no onTelemetry do painel: salto de potência implausível, corrente
+  incoerente com potência e tensão, carimbo no futuro, mesmo carimbo
+  com valor diferente e rajada acima de 120 mensagens por minuto
+  entram em quarentena, sem acumular energia, e viram evento para o
+  dono investigar fiação ou credencial. Detalhe em docs/FIRMWARE.md.
+- ESP-10 limitação adaptativa no cliente: PASSA. O simulador, cliente
+  MQTT do broker, conta publicações tentadas e aceitas em janela de
+  60 segundos, K igual a 2, e recusa localmente sem rede quando o
+  broker recusa por sobrecarga, em simulator/src/limitacaoAdaptativa.ts
+  ligado no publish do CLI. Telemetria retida descartada é substituída
+  pela leitura seguinte.
+- ESP-11 WebSocket com origem estranha: N/A. O transporte do aparelho
+  é MQTT sobre TLS com usuário e senha, e o painel fala HTTP local;
+  não há WebSocket autenticado em código nem dependência.
+- ESP-12 teste decidido antes da entrega (SSDF PW.8): PASSA. Tipos
+  escolhidos pelo que a revisão não vê: exame de anomalia com
+  node --test no painel, partição da tarifa e do limitador no vitest
+  do simulador, teste nativo do firmware com PlatformIO e fuzz já
+  existentes no CI. Achado triado: nenhum desvio novo; a quarentena
+  foi provada sem quebrar a telemetria normal do simulador.
+- ESP-13 governança em privacidade (LGPD, art. 50): PASSA, programa
+  em PRIVACY.md sobre o dado de consumo da casa, que revela rotina.
+- ESP-14 partição de equivalência (ISTQB 4.2.1): PASSA, 9 de 9
+  partições do validateTariff em
+  simulator/src/limitacaoAdaptativa.test.ts, incluindo tipo errado e
+  valor não finito.

@@ -23,6 +23,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
+import { criarExameTelemetria } from "./telemetriaAnomalia.mjs";
 
 const require = createRequire(import.meta.url);
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -169,6 +170,7 @@ export function buildReport(tariff) {
 }
 
 export function createServer({ mqttClient = null, clock = () => new Date() } = {}) {
+  const exameTelemetria = criarExameTelemetria();
   const app = Fastify({
     logger: process.env.LOG_JSON === '1' ? { redact: ['req.headers.authorization', 'req.headers["x-api-key"]'] } : false, // ESP-20 log JSON opt-in sem PII/segredo
     genReqId: (req) => { const h = req.headers['x-request-id']; return typeof h === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(h) ? h : Math.random().toString(36).slice(2, 10); },
@@ -353,6 +355,13 @@ export function createServer({ mqttClient = null, clock = () => new Date() } = {
     for (const raw of data.tomadas) {
       const check = validateReading(raw);
       if (!check.ok) continue; // leitura inválida descartada, as demais seguem
+      // Exame de anomalia (A183, ESP-09): leitura com desvio de seguranca
+      // entra em quarentena e vira evento, sem acumular nem virar estado.
+      const exame = exameTelemetria.examinar(check.reading, clock().getTime());
+      if (exame.anomalia) {
+        addEvent("anomalia", `${check.reading.tomadaId}: ${exame.desvios.join("; ")}`);
+        continue;
+      }
       const t = { ...check.reading, nome: OUTLET_NAMES[check.reading.tomadaId] ?? check.reading.tomadaId };
       t.estado = raw.estado === "ligado" || raw.estado === "standby" ? raw.estado : "desligado";
       if (typeof raw.potenciaW === "number" && raw.potenciaW >= 0.5 && raw.potenciaW <= 15) t.estado = "standby";

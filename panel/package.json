@@ -26,7 +26,7 @@
     "build": "vite build",
     "dev": "node server/server.mjs",
     "start": "node server/server.mjs",
-    "test": "node --test server/rateLimit.test.mjs server/firmware-tls.test.mjs",
+    "test": "node --test server/rateLimit.test.mjs server/firmware-tls.test.mjs server/telemetriaAnomalia.test.mjs",
     "typecheck": "tsc --noEmit",
     "test:ui-elevacao": "node ../scripts/elevacao-ui.mjs",
     "test:visual-qa": "node ../scripts/visual-qa.mjs"

@@ -19,6 +19,7 @@
 import mqtt from "mqtt";
 import { readFileSync, existsSync } from "node:fs";
 import { Simulator, TOPICS, VALID_COMMANDS, type Scenario } from "./simulator";
+import { LimitacaoAdaptativaMqtt } from "./limitacaoAdaptativa";
 
 const args = process.argv.slice(2);
 function arg(name: string, fallback: string): string {
@@ -39,11 +40,18 @@ const mqttUser = process.env.MQTT_USER ?? "";
 const mqttPass = process.env.MQTT_PASS ?? "";
 const mqttCaFile = process.env.MQTT_CA_FILE ?? "";
 
+// Limitacao adaptativa (A183, ESP-10): sob recusa do broker, parte das
+// publicacoes e recusada localmente, sem chegar a rede.
+const limitacao = new LimitacaoAdaptativaMqtt();
 const sim = new Simulator({
   scenario,
   publish: (topic, payload) => {
     if (client) {
-      client.publish(topic, payload, { retain: topic === TOPICS.telemetry });
+      if (!limitacao.permitirPublicar()) return;
+      client.publish(topic, payload, { retain: topic === TOPICS.telemetry }, (err) => {
+        if (err) limitacao.registrarRecusado();
+        else limitacao.registrarAceito();
+      });
     } else {
       console.log(`[${topic}] ${payload}`);
     }
