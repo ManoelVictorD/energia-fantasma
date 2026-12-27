@@ -10,7 +10,7 @@ import { LimitacaoAdaptativaMqtt } from "./limitacaoAdaptativa";
 
 describe("limitação adaptativa MQTT (A183)", () => {
   it("sem recusas, tudo passa", () => {
-    const lim = new LimitacaoAdaptativaMqtt({ sorteio: () => 0.99 });
+    const lim = new LimitacaoAdaptativaMqtt({ sorteio: () => 0 });
     for (let i = 0; i < 20; i += 1) {
       expect(lim.permitirPublicar()).toBe(true);
       lim.registrarAceito();
