@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "mqtt": "5.17.0"
+    "mqtt": "5.18.1"
   },
   "description": "Simulador do energia-fantasma: tomadas virtuais + mesmas regras de standby do firmware, publicando nos mesmos tópicos MQTT.",
   "devDependencies": {
