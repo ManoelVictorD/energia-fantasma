@@ -15,7 +15,8 @@
   },
   "name": "energia-fantasma-simulator",
   "overrides": {
-    "tinypool": "2.1.2"
+    "tinypool": "2.1.2",
+    "ws": "^8.23.4"
   },
   "private": true,
   "scripts": {
